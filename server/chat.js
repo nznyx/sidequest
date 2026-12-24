@@ -68,7 +68,7 @@ export function chatParser({ AI_BASE_URL, AI_MODEL, AI_API_KEY, TZ }) {
       })
       if (!response.ok) throw Object.assign(Error('Провайдер недоступен'), { status: response.status })
       const data = await response.json()
-      modelResponse(data)
+      modelResponse(data, base.origin === 'https://openrouter.ai')
       if (data.error) throw Object.assign(Error('Ошибка провайдера'), { status: data.error.code })
       const answer = data.choices?.[0]?.message?.content
       if (typeof answer !== 'string' || answer.length > 32000) throw Error('Нет ответа')

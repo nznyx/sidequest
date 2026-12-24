@@ -405,6 +405,276 @@
       ]
     },
     {
+      "id": 21,
+      "title": "OpenRouter · расходы ключа",
+      "description": "По всем обращениям с этим ключом, включая другие приложения. Периоды задаёт OpenRouter. Фильтр модели и начало диапазона Grafana не влияют на сумму.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#8AB8FF"
+          },
+          "noValue": "—",
+          "decimals": 6,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "orientation": "vertical",
+        "wideLayout": false,
+        "text": {
+          "titleSize": 15,
+          "valueSize": 22
+        }
+      },
+      "targets": [
+        {
+          "expr": "sidequest_openrouter_key_usage_usd{period=\"day\"}",
+          "legendFormat": "Сегодня",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        },
+        {
+          "expr": "sidequest_openrouter_key_usage_usd{period=\"week\"}",
+          "legendFormat": "Неделя",
+          "refId": "B",
+          "instant": true,
+          "range": false
+        },
+        {
+          "expr": "sidequest_openrouter_key_usage_usd{period=\"month\"}",
+          "legendFormat": "Месяц",
+          "refId": "C",
+          "instant": true,
+          "range": false
+        },
+        {
+          "expr": "sidequest_openrouter_key_usage_usd{period=\"all\"}",
+          "legendFormat": "Всего",
+          "refId": "D",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "title": "Бюджет ключа",
+      "description": "Лимит ключа в OpenRouter. Если лимит не задан, суммы не отображаются.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#73BF69"
+          },
+          "noValue": "—",
+          "decimals": 6,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "orientation": "vertical",
+        "wideLayout": false,
+        "text": {
+          "titleSize": 15,
+          "valueSize": 26
+        }
+      },
+      "targets": [
+        {
+          "expr": "sidequest_openrouter_key_limit_usd",
+          "legendFormat": "Лимит",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        },
+        {
+          "expr": "sidequest_openrouter_key_remaining_usd",
+          "legendFormat": "Осталось",
+          "refId": "B",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "title": "Синхронизация",
+      "description": "Последний опрос OpenRouter. Обновляется каждые пять минут.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "metrics"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 12,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "—",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Ошибка",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "OK",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value",
+        "colorMode": "value",
+        "orientation": "horizontal"
+      },
+      "targets": [
+        {
+          "expr": "sidequest_openrouter_key_up",
+          "legendFormat": "API",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "title": "Sidequest · за период",
+      "description": "Только вызовы Sidequest за выбранный период с известной стоимостью usage.cost. Учитывается фильтр модели. Ноль означает бесплатный вызов, прочерк означает отсутствие данных.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 6,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#F2CC0C"
+          },
+          "noValue": "—",
+          "decimals": 6,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "orientation": "vertical",
+        "wideLayout": false,
+        "text": {
+          "titleSize": 15,
+          "valueSize": 34
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum((sidequest_openrouter_cost_usd_total{model=~\"$model\"} - (sidequest_openrouter_cost_usd_total{model=~\"$model\"} offset $__range or sidequest_openrouter_cost_usd_total{model=~\"$model\"} * 0)))",
+          "legendFormat": "Списано",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "title": "Sidequest · стоимость по моделям",
+      "description": "Только вызовы Sidequest за выбранный период с известной стоимостью usage.cost. Учитывается фильтр модели. Ноль означает бесплатный вызов, прочерк означает отсутствие данных.",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "metrics"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 16,
+        "w": 18,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "decimals": 6,
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": false
+      },
+      "targets": [
+        {
+          "expr": "(sidequest_openrouter_cost_usd_total{model=~\"$model\"} - (sidequest_openrouter_cost_usd_total{model=~\"$model\"} offset $__range or sidequest_openrouter_cost_usd_total{model=~\"$model\"} * 0))",
+          "legendFormat": "{{model}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
       "id": 9,
       "title": "Расход за последние 5 минут",
       "description": "",
@@ -415,7 +685,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 22,
         "w": 12,
         "h": 8
       },
@@ -469,7 +739,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 12,
+        "y": 22,
         "w": 12,
         "h": 8
       },
@@ -509,7 +779,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 30,
         "w": 12,
         "h": 8
       },
@@ -563,7 +833,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 20,
+        "y": 30,
         "w": 12,
         "h": 8
       },
@@ -598,7 +868,7 @@
       "type": "table",
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 38,
         "w": 24,
         "h": 9
       },
@@ -635,7 +905,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 37,
+        "y": 47,
         "w": 8,
         "h": 7
       },
@@ -689,7 +959,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 37,
+        "y": 47,
         "w": 8,
         "h": 7
       },
@@ -743,7 +1013,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 37,
+        "y": 47,
         "w": 8,
         "h": 7
       },
@@ -804,7 +1074,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 44,
+        "y": 54,
         "w": 12,
         "h": 8
       },
@@ -858,7 +1128,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 44,
+        "y": 54,
         "w": 12,
         "h": 8
       },
@@ -912,7 +1182,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 52,
+        "y": 62,
         "w": 16,
         "h": 8
       },
@@ -966,7 +1236,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 52,
+        "y": 62,
         "w": 8,
         "h": 8
       },

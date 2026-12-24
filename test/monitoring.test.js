@@ -55,6 +55,7 @@ test('One trace per webhook, one model charge per update, no user data in teleme
     return Response.json({
       model: 'demo/backup:free',
       usage: {
+        cost: 0,
         prompt_tokens: 110,
         completion_tokens: 30,
         total_tokens: 140,
@@ -95,6 +96,7 @@ test('One trace per webhook, one model charge per update, no user data in teleme
   assert.equal((await post()).status, 200)
   assert.equal((await localFetch(base + '/metrics')).status, 404)
   const output = await (await localFetch(metrics + '/metrics')).text()
+  assert.match(output, /sidequest_openrouter_cost_usd_total{model="demo\/backup:free"} 0\n/)
   for (const [kind, n] of Object.entries({
     input: 110,
     output: 30,
@@ -130,6 +132,8 @@ test('AI usage survives invalid output and restart. Missing usage, rejected requ
       Response.json({
         model: 'demo/b',
         usage: {
+          cost: 0.000123,
+          cost_details: { upstream_inference_cost: 5 },
           input_tokens: 71,
           output_tokens: 8,
           input_tokens_details: { cached_tokens: 9 },
@@ -151,10 +155,73 @@ test('AI usage survives invalid output and restart. Missing usage, rejected requ
   await new Promise((resolve) => server.close(resolve))
   const base = await listen(t, startMonitoring(options))
   const text = await (await localFetch(base + '/metrics')).text()
+  assert.match(text, /sidequest_openrouter_cost_usd_total{model="demo\/b"} 0\.000123\n/)
+  assert.doesNotMatch(text, /sidequest_openrouter_cost_usd_total{model="demo\/a"}/)
   assert.match(text, /model="demo\/b",kind="input"} 71\n/)
   assert.match(text, /result="invalid_json",model="demo\/b"} 1/)
   assert.match(text, /sidequest_ai_missing_usage_total{model="demo\/a"} 1/)
   assert.match(text, /result="http_429",model="unknown"} 1/)
   assert.match(text, /result="timeout",model="unknown"} 1/)
   assert.doesNotMatch(text, /private text|demo\/first|demo\/backup/)
+})
+
+test('OpenRouter budget is independent of model calls and hides missing or stale amounts', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const data = {
+    label: 'private-label',
+    usage: 0.2468,
+    usage_daily: 0,
+    usage_weekly: 0.01,
+    usage_monthly: 0.1,
+    byok_usage: 4,
+    limit: 1,
+    limit_remaining: 0.7532,
+  }
+  const api = t.mock.method(globalThis, 'fetch', async () => Response.json({ data }))
+  const base = await listen(t, startMonitoring({ host, port: 0, provider: config }))
+  const scrape = async () => (await localFetch(base + '/metrics')).text()
+  const first = await scrape()
+  assert.equal(api.mock.calls.length, 1)
+  const [url, options] = api.mock.calls[0].arguments
+  assert.equal(url, 'https://openrouter.ai/api/v1/key')
+  assert.equal(options.headers.authorization, 'Bearer ' + config.AI_API_KEY)
+  assert.equal(options.redirect, 'error')
+  assert.ok(options.signal)
+  assert.match(first, /sidequest_openrouter_key_up 1\n/)
+  assert.match(first, /sidequest_openrouter_key_usage_usd{period="all"} 0\.2468\n/)
+  assert.match(first, /sidequest_openrouter_key_usage_usd{period="day"} 0\n/)
+  assert.match(first, /sidequest_openrouter_key_usage_usd{period="week"} 0\.01\n/)
+  assert.match(first, /sidequest_openrouter_key_usage_usd{period="month"} 0\.1\n/)
+  assert.match(first, /sidequest_openrouter_key_remaining_usd 0\.7532\n/)
+  assert.doesNotMatch(first, /private-label|test-secret|byok|model=/)
+  data.limit = null
+  t.mock.timers.tick(300_000)
+  const unlimited = await scrape()
+  assert.doesNotMatch(unlimited, /^sidequest_openrouter_key_(limit|remaining)_usd /m)
+  api.mock.mockImplementationOnce(async () => new Response('private-error', { status: 429 }))
+  t.mock.timers.tick(300_000)
+  const failed = await scrape()
+  assert.match(failed, /sidequest_openrouter_key_up 0\n/)
+  assert.doesNotMatch(failed, /private-error|^sidequest_openrouter_key_usage_usd/m)
+  t.mock.timers.tick(300_000)
+  assert.match(await scrape(), /sidequest_openrouter_key_up 1\n/)
+  assert.equal(api.mock.calls.length, 4)
+})
+
+test('Other providers never send their key to OpenRouter or contribute to its charges', async (t) => {
+  const provider = { ...config, AI_MODEL: 'other', AI_BASE_URL: 'https://openrouter.ai.example.org/api/v1' }
+  const api = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      model: 'other',
+      usage: { cost: 5, prompt_tokens: 100 },
+      choices: [{ message: { content: '{}' } }],
+    }),
+  )
+  const base = await listen(t, startMonitoring({ host, port: 0, provider }))
+  await chatParser(provider)([], Date.now(), {})
+  assert.equal(api.mock.calls.length, 1)
+  assert.equal(api.mock.calls[0].arguments[0], provider.AI_BASE_URL + '/chat/completions')
+  const output = await (await localFetch(base + '/metrics')).text()
+  assert.doesNotMatch(output, /^sidequest_openrouter_/m)
+  assert.match(output, /sidequest_ai_tokens_total{model="other",kind="input"} 100/)
 })

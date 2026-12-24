@@ -20,8 +20,47 @@ function result(error) {
   return 'error'
 }
 
+const amount = (n) => Number.isFinite(n) && n >= 0
+
+// The key's budget covers all clients. Never send another provider's credentials to OpenRouter.
+function pollKey(server, state, { AI_BASE_URL, AI_API_KEY } = {}) {
+  if (!AI_API_KEY || AI_BASE_URL?.replace(/\/+$/, '') !== 'https://openrouter.ai/api/v1') return
+  async function refresh() {
+    try {
+      const response = await fetch('https://openrouter.ai/api/v1/key', {
+        headers: { authorization: 'Bearer ' + AI_API_KEY },
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+      })
+      if (!response.ok) throw Error()
+      const { data } = await response.json()
+      if (!amount(data?.usage)) throw Error()
+      const lines = ['sidequest_openrouter_key_up 1']
+      for (const [period, n] of Object.entries({
+        all: data.usage,
+        day: data.usage_daily,
+        week: data.usage_weekly,
+        month: data.usage_monthly,
+      })) {
+        if (amount(n)) lines.push('sidequest_openrouter_key_usage_usd{period="' + period + '"} ' + n)
+      }
+      if (amount(data.limit)) {
+        lines.push('sidequest_openrouter_key_limit_usd ' + data.limit)
+        if (Number.isFinite(data.limit_remaining))
+          lines.push('sidequest_openrouter_key_remaining_usd ' + data.limit_remaining)
+      }
+      state.keyMetrics = lines
+    } catch {
+      state.keyMetrics = ['sidequest_openrouter_key_up 0']
+    }
+  }
+  void refresh()
+  const timer = setInterval(refresh, 300_000).unref()
+  server.once('close', () => clearInterval(timer))
+}
+
 // Only provider metadata, never prompt, response body, headers, IDs or URLs.
-export function modelResponse(data) {
+export function modelResponse(data, openRouter) {
   const span = context.getStore()
   if (span?.name !== 'ai.chat') return
   const model = data?.model
@@ -35,6 +74,7 @@ export function modelResponse(data) {
     models.add(span.model)
   }
   const u = data?.usage
+  if (openRouter && amount(u?.cost)) span.cost = u.cost
   const input = u?.prompt_tokens_details ?? u?.input_tokens_details
   const output = u?.completion_tokens_details ?? u?.output_tokens_details
   const counts = {
@@ -71,6 +111,8 @@ function record(span, seconds) {
   add(duration, metric + '_sum{' + key + '}', seconds)
   add(duration, metric + '_count{' + key + '}')
   if (span.name !== 'ai.chat') return
+  if (span.cost !== undefined)
+    add(ai, 'sidequest_openrouter_cost_usd_total{model="' + span.model + '"}', span.cost)
   for (const [kind, n] of Object.entries(span.tokens))
     add(ai, 'sidequest_ai_tokens_total{model="' + span.model + '",kind="' + kind + '"}', n)
   if (span.tokens.input == null || span.tokens.output == null)
@@ -85,7 +127,12 @@ function record(span, seconds) {
 function attributes(values) {
   return Object.entries(values).map(([key, v]) => ({
     key,
-    value: typeof v === 'number' ? { intValue: String(v) } : { stringValue: v },
+    value:
+      key === 'cost_usd'
+        ? { doubleValue: v }
+        : typeof v === 'number'
+          ? { intValue: String(v) }
+          : { stringValue: v },
   }))
 }
 
@@ -157,7 +204,12 @@ export async function observe(name, run, res) {
           status: { code: span.result === 'ok' ? 1 : 2 },
           attributes: attributes(
             name === 'ai.chat'
-              ? { result: span.result, 'gen_ai.response.model': span.model, ...span.tokens }
+              ? {
+                  result: span.result,
+                  'gen_ai.response.model': span.model,
+                  ...span.tokens,
+                  ...(span.cost !== undefined && { cost_usd: span.cost }),
+                }
               : { result: span.result },
           ),
         })
@@ -169,7 +221,7 @@ export async function observe(name, run, res) {
   }
 }
 
-export function startMonitoring({ port, host, file, endpoint }) {
+export function startMonitoring({ port, host, file, endpoint, provider }) {
   let ai = new Map()
   let errors = 0
   if (file) {
@@ -188,6 +240,7 @@ export function startMonitoring({ port, host, file, endpoint }) {
     calls: new Map(),
     duration: new Map(),
     errors,
+    keyMetrics: [],
     dropped: 0,
     inFlight: 0,
   }
@@ -201,6 +254,12 @@ export function startMonitoring({ port, host, file, endpoint }) {
       '# TYPE sidequest_calls_total counter',
       '# TYPE sidequest_ai_tokens_total counter',
       '# TYPE sidequest_ai_missing_usage_total counter',
+      '# TYPE sidequest_openrouter_cost_usd_total counter',
+      '# TYPE sidequest_openrouter_key_usage_usd gauge',
+      '# TYPE sidequest_openrouter_key_limit_usd gauge',
+      '# TYPE sidequest_openrouter_key_remaining_usd gauge',
+      '# TYPE sidequest_openrouter_key_up gauge',
+      ...state.keyMetrics,
       '# TYPE sidequest_duration_seconds histogram',
       'sidequest_trace_dropped_total ' + state.dropped,
       'sidequest_monitor_errors_total ' + state.errors,
@@ -224,5 +283,6 @@ export function startMonitoring({ port, host, file, endpoint }) {
     if (monitor === state) monitor = undefined
   })
   server.on('error', () => console.error('Не удалось открыть порт метрик'))
+  server.once('listening', () => pollKey(server, state, provider))
   return server.listen(port, host)
 }

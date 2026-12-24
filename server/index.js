@@ -30,6 +30,7 @@ if (!local && process.env.METRICS_PORT) {
     port: Number(process.env.METRICS_PORT),
     file: join(data, 'ai-counters.json'),
     endpoint: process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
+    provider: process.env,
   })
 }
 const send = token && messenger(token, publicUrl)
