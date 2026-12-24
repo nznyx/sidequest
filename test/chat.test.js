@@ -346,6 +346,94 @@ test('Chat distinguishes the sender from the beneficiary and binds drinks to the
   assert.match(send.mock.calls[0].arguments[1], /Кухня/)
 })
 
+function addPrinters(db, version, ...names) {
+  const room = {
+    id: 'studio',
+    name: 'Мастерская',
+    objects: names.map((name, i) => ({ id: 'machine-' + i, name, type: 'printer3d' })),
+  }
+  db.prepare('INSERT INTO layouts VALUES(?,?)').run(
+    version,
+    JSON.stringify({ floors: [{ level: 2, rooms: [room] }] }),
+  )
+}
+
+test('A generic home reply after a follow-up binds printed ornaments to the only 3D printer', async (t) => {
+  const db = family(t)
+  savedPlaces(db)
+  addPrinters(db, 8, 'Мой станок')
+  const send = t.mock.fn(async () => {})
+  const receive = telegramUpdates(db, send, base, chatParser(config))
+  const due = '2098-01-02T21:00:00+03:00'
+  const answers = [
+    { question: 'Кто печатает?' },
+    { missions: [{ title: 'Распечатать звёздочки для ёлки', who: 'self', place: 'home', due }] },
+  ]
+  const fake = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ choices: [{ message: { content: JSON.stringify(answers.shift()) } }] }),
+  )
+  await receive(event(1, 'распечатать звездочки для елки завтра до 21'))
+  assert.equal(listMissions(db).length, 0)
+  await receive(event(2, 'Саша'))
+  const [m] = listMissions(db)
+  assert.deepEqual(m.inside, {
+    version: 8,
+    level: 2,
+    room: 'studio',
+    object: 'machine-0',
+    label: 'Мастерская · Мой станок',
+  })
+  assert.equal(m.place, null)
+  assert.equal(m.assignee, 1)
+  assert.equal(m.due, Date.parse(due))
+  assert.match(send.mock.calls[1].arguments[1], /Мастерская · Мой станок/)
+  for (const call of fake.mock.calls) {
+    const prompt = JSON.parse(call.arguments[1].body).messages[0].content
+    assert.match(prompt, /Мастерская · Мой станок.*[Нн]апечатать/)
+    assert.doesNotMatch(prompt, /machine-0|studio/)
+  }
+})
+
+test('Print targets respect paper, explicit places and ambiguous or absent printers', async (t) => {
+  const db = family(t)
+  savedPlaces(db)
+  const print = (title, place = 'home') => ({ title, who: 'self', place })
+  let missions = [print('Напечатать фигурку')]
+  const receive = telegramUpdates(
+    db,
+    async () => {},
+    base,
+    async () => ({ missions }),
+  )
+  await receive(event(1, 'Печать'))
+  assert.equal(listMissions(db)[0].place.name, 'Дом')
+  addPrinters(db, 8, 'Первый', 'Второй')
+  missions = [print('Распечатать деталь'), print('Напечатать брелок', 'Мастерская · Второй')]
+  await receive(event(2, 'Две задачи'))
+  const find = (title) => listMissions(db).find((m) => m.title === title)
+  assert.equal(find('Распечатать деталь').place.name, 'Дом')
+  assert.equal(find('Напечатать брелок').inside.object, 'machine-1')
+  addPrinters(db, 9, 'Принтер')
+  missions = [
+    print('Распечатать звёздочки на бумаге'),
+    print('Напечатать деталь', 'my_work'),
+    print('Напечатать держатель на 3Д-принтере'),
+  ]
+  await receive(event(3, 'Ещё три'))
+  assert.equal(find(missions[0].title).place.name, 'Дом')
+  assert.equal(find(missions[1].title).place.name, 'Маяк')
+  assert.equal(find(missions[2].title).inside.object, 'machine-0')
+  assert.equal(find(missions[2].title).inside.version, 9)
+  missions = [
+    print('Распечатать документы'),
+    { ...print('Напечатать фигурку на 3D-принтере'), note: 'Заказать в копицентре' },
+    print('Напечатать украшения', null),
+  ]
+  await receive(event(4, 'Другие задания'))
+  for (const { title } of missions) assert.equal(find(title).inside, null)
+  assert.equal(find(missions[2].title).place, null)
+})
+
 test('Only explicit mentions by the author unlock their own personal places across follow-ups', async (t) => {
   const db = family(t)
   savedPlaces(db)

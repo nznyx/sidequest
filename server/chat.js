@@ -16,6 +16,7 @@ who — исполнитель: self (автор), partner (второй чел�
 Различай исполнителя и получателя. В «сделать мне ...» или «приготовить для [имя автора] ...» автор просит партнёра, who=partner. Если имя в дательном падеже совпадает с self, например «сделать [кому] чай», сразу создай миссию для partner. Явное указание исполнителя важнее. Для «купить молоко» без исполнителя уточни, кто покупает, используя реальные имена.
 type — категория и значок. coffee — напитки, включая чай, смузи, протеиновые коктейли, кофе. food — еда и готовка блюд. shopping — покупки и продукты. parcel — посылки и ПВЗ. date — свидание. walk — прогулка. pharmacy — аптека. workout — тренировка. gift — подарок. other — прочие дела. Выбирай по действию, даже если дело домашнее.
 place — скопируй точное значение поля place из списка мест или верни null. home — дом, my_work — работа автора, partner_work — работа партнёра. Для конкретного предмета выбери строку с его действием, для комнаты — её название. Учитывай тип избранного, не подставляй случайное заведение.
+Для печати объёмных вещей (фигурки, ёлочные украшения, детали) выбирай полное place домашнего 3D-принтера, даже после уточнения исполнителя. Не выбирай его для документов, фото или бумажных шаблонов. Указанное пользователем место важнее. Если принтеров несколько и выбор неясен, оставь home.
 Если иное не указано, приготовить напиток или еду нужно на кухне (place="Кухня", при отсутствии кухни "home"). Для коктейля не нужна кофемашина. Для домашних дел выбирай подходящую технику, комнату или home. Явное место важнее. Если пользователь указал адрес или назвал место вне справочника, обязательно используй поиск, даже если сеть есть в справочнике. Верни place=null и добавь в миссию объект search. Сервер сам найдёт точку и при необходимости уточнит её. Если места вообще нет в сообщении, не выдумывай поиск.
 search — только для поиска по карте. Включай только явно названные поля name (название организации), street (улица в именительном падеже), house (дом с корпусом строкой), city (город). Сохрани написание сети. Не дополняй город, номер дома или корпуса по догадке. Из «СДЭК на Лесном 17 к» извлеки "search":{"name":"СДЭК","street":"Лесной","house":"17"}. «17 корпус 2» запиши как «17к2». В search запрещены номера заказов, телефоны, коды, имена людей, содержимое задания и координаты. Номер для получения и что взять с собой сохрани в note. При ответе на уточнение адреса сохрани все остальные поля миссии.
 due — срок или время встречи в ISO 8601 со смещением часового пояса, иначе null. Время без даты означает ближайшее будущее. Не придумывай срок.
@@ -115,7 +116,11 @@ function chatContext(db, author, turns) {
           if (action)
             targets.push({
               key: room.name + ' · ' + object.name,
-              action,
+              objectType: object.type,
+              action:
+                object.type === 'printer3d'
+                  ? 'Напечатать объёмный предмет на 3D-принтере. ' + action
+                  : action,
               inside: { ...inside, object: object.id },
             })
         }
@@ -145,11 +150,27 @@ function chatContext(db, author, turns) {
   return { users, targets, context }
 }
 
-function missionPlace(targets, name) {
+function printsObject(title, note = '') {
+  if (typeof title !== 'string') return false
+  const task = normalize(title)
+  if (!/(?:^|\s)(?:рас|на|до|пере)?печат/u.test(task)) return false
+  if (/бумаг|документ|фото|шаблон|рисунок|картинк|копицентр|типограф|\bpdf\b/iu.test(task + ' ' + note))
+    return false
+  return /(?:^|\s)3\s*[dд](?!\p{L})|объемн|фигурк|детал[ьи]|брелок|игрушк|украшени|звездочк/u.test(task)
+}
+
+function missionPlace(targets, { place: name, title, note }) {
   if (!name) return {}
-  const matches = targets.filter((t) => normalize(t.key) === normalize(name))
+  const requested = normalize(name)
+  const matches = targets.filter((t) => normalize(t.key) === requested)
   if (matches.length !== 1) return {}
-  const { place, inside, key } = matches[0]
+  let target = matches[0]
+  // A follow-up about the assignee can leave just the generic home location.
+  if (target.key === 'home' && printsObject(title, note)) {
+    const printers = targets.filter((t) => t.objectType === 'printer3d')
+    if (printers.length === 1) target = printers[0]
+  }
+  const { place, inside, key } = target
   return inside ? { inside: { ...inside, label: key } } : { place }
 }
 
@@ -188,7 +209,7 @@ function chatDraft({ users, targets }, author, parsed, found) {
     note,
     due,
     lead: due === null ? null : parsed.lead === undefined ? defaultLead : parsed.lead,
-    ...(found === undefined ? missionPlace(targets, parsed.place) : { place: found }),
+    ...(found === undefined ? missionPlace(targets, parsed) : { place: found }),
     items: items.map((item) =>
       typeof item === 'string' ? { name: item } : { name: item?.name, optional: item?.optional === true },
     ),
