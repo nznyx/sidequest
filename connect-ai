@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Configure the optional chat provider on a Docker Compose host."""
+from getpass import getpass
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from urllib.parse import urlsplit
+
+os.chdir(Path(__file__).resolve().parent)
+env = Path(".env")
+original = env.read_text()
+base = input("Базовый HTTPS URL до /chat/completions (обычно заканчивается на /v1) ").strip().rstrip("/")
+url = urlsplit(base)
+if url.scheme != "https" or not url.hostname or url.username or url.query or url.fragment or base.endswith("/chat/completions"):
+    raise SystemExit("Проверьте базовый URL.")
+model = input("Имя модели ").strip()
+key = getpass("API-ключ ").strip()
+settings = {"AI_BASE_URL": base, "AI_MODEL": model, "AI_API_KEY": key}
+if any(not v or "'" in v or any(c.isspace() for c in v) for v in settings.values()):
+    raise SystemExit("Укажите URL, модель и ключ без пробелов и одинарных кавычек.")
+
+def replace(content):
+    with tempfile.NamedTemporaryFile(mode="w", dir=".", delete=False) as tmp:
+        tmp.write(content)
+    os.replace(tmp.name, env)
+
+lines = [line for line in original.splitlines() if line.partition("=")[0].strip() not in settings]
+lines.extend(f"{k}='{v}'" for k, v in settings.items())
+restart = ["docker", "compose", "up", "-d", "--no-deps", "--no-build", "app"]
+replace("\n".join(lines) + "\n")
+try:
+    subprocess.run(restart, check=True)
+except subprocess.CalledProcessError:
+    replace(original)
+    subprocess.run(restart, check=True)
+    raise SystemExit("Восстановлены предыдущие настройки.")
+print("Настройки сохранены. Проверьте создание миссии в личном чате с ботом.")

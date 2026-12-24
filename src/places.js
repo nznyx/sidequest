@@ -1,0 +1,174 @@
+const sports = [
+  'pitch',
+  'fitness_centre',
+  'fitness_station',
+  'sports_centre',
+  'sports_center',
+  'gym',
+  'sports',
+]
+const parks = ['park', 'garden', 'nature_reserve', 'recreation_ground', 'national_park']
+export const isAlley = (name) => /(?:^|\s)аллея(?:\s|$)/iu.test(name)
+export const isSport = (p) => sports.includes(p.class) || sports.includes(p.subclass)
+export const isPark = (p) => parks.includes(p.class) || parks.includes(p.subclass)
+
+export function preset(kind, name = '', subclass = '') {
+  const has = (...options) => options.includes(kind) || options.includes(subclass)
+  if (has('atm', 'bank') || /банк|bank/i.test(name)) return 'other'
+  if (
+    has('outpost', 'pickup', 'post', 'post_office', 'parcel_locker', 'pick_up') ||
+    /ozon|озон|сдэк|cdek|wildberries|вайлдбер|яндекс.?маркет|^вб$|^wb$/i.test(name)
+  )
+    return 'parcel'
+  if (/буше|вольчек|цех.?85|британские пекарни/i.test(name)) return 'coffee'
+  if (/теремок|мама.?рома|mama.?roma|ростикс|rostic|бургер.?кинг|burger.?king|вкусно.*точка/i.test(name))
+    return 'food'
+  if (has('gift', 'gift_shop', 'souvenir') || /подарк|сувенир/i.test(name)) return 'gift'
+  if (/магнит|пят[ёе]рочка|вкус.?вилл|лента|дикси|фик[сc].?прайс|fix.?price|цветы/i.test(name))
+    return 'shopping'
+  if (/спорт(?:ивная)?[ -]?(площад|зал)|тренаж[её]рн|фитнес|gym/i.test(name) || has(...sports))
+    return 'workout'
+  if (has('pharmacy')) return 'pharmacy'
+  if (has('restaurant', 'fast_food', 'bar', 'pub', 'food_court', 'ice_cream')) return 'food'
+  if (has('cafe', 'bakery', 'coffee_shop')) return 'coffee'
+  if (has(...parks, 'playground') || isAlley(name)) return 'walk'
+  if (has('museum', 'cinema', 'theatre', 'attraction')) return 'date'
+  if (has('grocery', 'supermarket', 'convenience', 'mall', 'shop', 'clothing', 'books')) return 'shopping'
+  return 'other'
+}
+
+export function searchTerm(q) {
+  return q
+    .trim()
+    .replace(/^(пвз *)?(вб|wb|вайлдберриз)$/iu, 'Wildberries')
+    .replace(/(пвз\s*)?(озон|ozon)(\s*пвз)?/iu, 'Ozon')
+}
+
+export async function searchPlaces(query, signal) {
+  const res = await fetch(
+    'https://photon.komoot.io/api/?' + new URLSearchParams({ lang: 'default', ...query }),
+    {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(9000)]),
+      referrerPolicy: 'no-referrer',
+    },
+  )
+  if (!res.ok) throw Error('Поиск недоступен.')
+  const { features } = await res.json()
+  return features
+    .filter((f) => f.geometry?.type === 'Point')
+    .map(({ geometry, properties: p }) => {
+      const [lng, lat] = geometry.coordinates
+      const street = [p.street, p.housenumber].filter(Boolean).join(' ')
+      const name = p.name || street || p.city || p.country
+      const info = [...new Set([street, p.city, p.country].filter((s) => s && s !== name))].join(', ')
+      return {
+        lng,
+        lat,
+        name,
+        info,
+        address: info.slice(0, 300),
+        preset: preset(p.osm_value, name, p.osm_key),
+      }
+    })
+    .filter((p) => p.name)
+}
+
+export const clean = (s = '') =>
+  s
+    .toLowerCase()
+    .replaceAll('ё', 'е')
+    .replace(/[^\p{L}\p{N}]/gu, '')
+export const coordinates = (p) => p.lng.toFixed(5) + ',' + p.lat.toFixed(5)
+export const samePlace = (a, b) => a && b && coordinates(a) === coordinates(b)
+const aliases = [
+  ['цех85', 'tseh85', 'ceh85'],
+  ['озон', 'ozon', 'пвзозон', 'пвзozon'],
+  ['вб', 'wb', 'вайлдберриз', 'вайлдберрис', 'wildberries', 'пвзwildberries'],
+  ['сдэк', 'cdek'],
+  ['мамарома', 'mamaroma'],
+  ['гиперлента', 'лентагипер', 'лентагипермаркет', 'лента'],
+  ['суперлента', 'лентасупер', 'лентасупермаркет'],
+  ['булочныефвольчека', 'булочнаяфвольчека', 'булочныевольчека', 'фвольчека', 'вольчек', 'вольчека'],
+  ['элитджим', 'elitegym'],
+  ['цветыоптрозница', 'цветыоптомиврозницу', 'цветыоптирозница'],
+  ['фикспрайс', 'fixprice'],
+  ['ростикс', 'rostics', 'ростикc'],
+  ['бургеркинг', 'burgerking'],
+  ['спортивныеплощадки', 'спортплощадка', 'спортивнаяплощадка', 'pitch'],
+  ['буше', 'bushe'],
+  ['яндексмаркет', 'yandexmarket'],
+]
+const index = new Map(aliases.flatMap((group) => group.map((s) => [s, group[0]])))
+export function brand(name) {
+  const key = clean(name)
+  if (key.includes('вольчек')) return 'булочныефвольчека'
+  return index.get(key) || key
+}
+export function mergeFavorites({ family, personal }) {
+  const names = new Set([...family.names, ...personal.names].map(brand).filter(Boolean))
+  const points = new Map()
+  for (const [scope, group] of Object.entries({ family, personal })) {
+    for (const p of group.points)
+      points.set(brand(p.name) + coordinates(p), { ...p, scope, custom: true, icon: glyph(p) })
+  }
+  return { names, points: [...points.values()], greenSpaces: personal.greenSpaces !== false }
+}
+export function glyph(p) {
+  const icon =
+    {
+      parcel: 'parcel',
+      shopping: 'store',
+      pharmacy: 'med',
+      date: 'sight',
+      walk: 'park',
+      workout: 'sport',
+      gift: 'gift',
+      coffee: 'coffee',
+      food: 'food',
+      other: 'sight',
+    }[p.preset] || 'store'
+  if (p.color) return icon + ':' + p.color
+  if (icon === 'parcel') return { озон: 'ozon', вб: 'wb' }[brand(p.name)] || icon
+  return icon
+}
+// A selected map symbol should keep the icon drawn by the base layer, even
+// when the most useful mission preset for the place differs from its class.
+export const venueIcons = {
+  coffee: ['cafe', 'bakery', 'ice_cream'],
+  food: ['restaurant', 'fast_food', 'bar', 'pub'],
+  med: ['pharmacy', 'hospital'],
+  parcel: ['post', 'outpost', 'parcel_locker', 'post_office'],
+  sight: ['museum', 'theatre', 'cinema', 'attraction'],
+  sport: sports,
+  park: [...parks, 'playground'],
+  gift: ['gift', 'gift_shop', 'souvenir'],
+}
+const iconByClass = new Map(
+  Object.entries(venueIcons).flatMap(([icon, kinds]) => kinds.map((kind) => [kind, icon])),
+)
+export function matchBrand(names, p) {
+  if (!p.name || /банк|bank/i.test(p.name)) return false
+  if (p.sport && names.has('спортивныеплощадки')) return true
+  return names.has(brand(p.name))
+}
+export function fromFeature(f) {
+  const { properties: p } = f
+  const sport = isSport(p)
+  const name = p['name:ru'] || p.name || (sport ? 'Спортивная площадка' : '')
+  if (!name || f.geometry.type !== 'Point') return null
+  const [lng, lat] = f.geometry.coordinates
+  const type = p.preset || preset(p.class, name, p.subclass)
+  const icon =
+    f.layer?.id === 'venues' ? iconByClass.get(p.class) || 'store' : p.icon || glyph({ name, preset: type })
+  return {
+    lng,
+    lat,
+    name,
+    address: p.address,
+    preset: type,
+    sport,
+    icon,
+    ...(p.custom && { id: p.id, scope: p.scope, custom: true, color: p.color }),
+  }
+}
+export const yandex = (p) => 'https://yandex.ru/maps/?rtext=~' + p.lat + ',' + p.lng + '&rtt=pd'

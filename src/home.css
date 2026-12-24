@@ -1,0 +1,62 @@
+.floorSwitch,.floorNumber,.planButtons { display:flex; align-items:center; gap:10px }
+.floorSwitch { background:#151924; overflow-x:auto; min-width:0; gap:2px; padding:3px; scrollbar-width:thin }
+.floorSwitch button,.planButtons button,.suggestAction { min-height:44px; padding:9px 13px; font-size:14px; font-weight:640; background:#303644 }
+.floorSwitch button { white-space:nowrap; flex:none; background:none; color:#e4e6ed; min-width:44px }
+.floorSwitch button[aria-pressed=true] { color:#ff99bd; background:#ff78a41a; box-shadow:inset 0 -2px #ff82ad }
+.indoorMarkers { position:absolute; inset:0; z-index:1; pointer-events:none; overflow:hidden }
+.indoorMarkers button { display:block; position:absolute; top:0; left:0; width:40px; height:40px; visibility:hidden; pointer-events:auto; border-radius:50%; transition:none }
+.indoorMarkers svg { overflow:visible }
+.indoorMarkers button:is(:hover,:focus-visible) .floorDisc { stroke:var(--pink); stroke-width:2.5 }
+.mapGuide { position:absolute; inset:0 auto auto 0; z-index:1; transform-origin:0 0; pointer-events:none; user-select:none }
+.mapGuide svg,.mapGuide img { position:absolute; inset:0; width:100%; height:100%; overflow:visible }
+.mapGuide img { opacity:.5 }
+.mapGuide [data-wall] { touch-action:none }
+.homeControls .indoorTask:hover { color:var(--pink) }
+.homePanel .chips button { background:#2b3240 }
+.homePanel .chips button[aria-pressed=true] { background:#263e41; color:var(--green); border-color:var(--green) }
+.focusTitle { min-width:0; flex:1 }
+.focusTitle small { margin-top:3px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.homePanel .homeControls { display:flex; flex-direction:column; gap:13px; padding-bottom:15px }
+.homeControls>.chips { margin-top:0 }
+.homePanel .heading { padding-block:15px }
+.homePanel .heading h2 { overflow:auto; max-height:2.5em }
+.homeControls>* { flex:none }
+.homeControls .floorSwitch { max-width:100% }
+.homeControls .suggestAction { color:var(--green); background:#23383e }
+.opening { display:grid; gap:9px; border-top:1px solid var(--edge); padding-top:10px }
+.opening .planButtons strong { font-size:15px }
+.homeControls .planButtons button:disabled { opacity:.5 }
+.floorNumber { align-items:end }
+.floorNumber>* { flex:1 }
+.floorNumber .danger,.planButtons .danger { margin-top:0 }
+.planButtons>*:not(input) { flex:1; font-size:13px; padding-inline:8px; line-height:1.2 }
+.planButtons svg { width:16px; height:16px }
+.planButtons select { flex:1.4 }
+.numbers { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.numbers label { font-size:13px }
+.indoorTask { width:100%; justify-content:flex-start; text-align:left; padding:12px 0; border-top:1px solid var(--edge); font-size:16px; font-weight:660 }
+.indoorTask span { flex:1; min-width:0; overflow-wrap:anywhere }
+.indoorTask small { font-size:12px; margin-top:4px }
+.indoorTask>svg { color:var(--pink) }
+.homePanel .foot p { margin-bottom:10px; font-size:14px; color:#ffb6c1 }
+.profile .importHome { margin-top:10px }
+.homeLocation { display:flex; align-items:flex-start; gap:9px; font-size:14px; padding:11px 12px; background:#243639; color:#e7f2ef; overflow-wrap:anywhere }
+.homeLocation svg { flex:none; color:var(--green) }
+.homeLocation small { display:block; line-height:1.35; color:#c0d0d0; margin-top:4px }
+
+@media (max-width:760px) {
+  .floorSwitch button { min-width:40px; min-height:40px; padding:8px; font-size:13px }
+  .homePanel .focusTitle h2 { font-size:20px }
+  .dashboard.home .homePanel { max-height:min(53dvh,100dvh - 190px); height:auto }
+  .homePanel .heading { padding-block:9px }
+  .homePanel.editing .chips { flex-wrap:nowrap; overflow:auto }
+  .homePanel.editing .chips button { flex:none }
+  .homePanel:not(.editing) .chips button { max-width:100% }
+}
+@media (max-width:760px) and (max-height:680px) {
+  .homePanel .heading { padding-block:6px }
+  .homePanel .homeControls { gap:9px; padding-bottom:9px }
+  .dashboard .homePanel .foot { padding-block:9px }
+  .homePanel .indoorTask { padding-block:8px }
+  .floorSwitch button { min-width:38px; min-height:38px; padding-inline:7px }
+}
