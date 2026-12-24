@@ -1,3 +1,5 @@
+import { observe } from './monitoring.js'
+
 // The model can describe a search, but only Photon can supply its coordinates.
 const lower = (s) => s.trim().toLowerCase().replaceAll('ё', 'е')
 const clean = (s) => lower(s).replace(/[^\p{L}\p{N}]/gu, '')
@@ -127,7 +129,7 @@ export async function resolveLocations(plan, turns, center, locations = {}) {
     let reason = 'Уточните название места и адрес.'
     if (query) {
       try {
-        results = await lookup(query, center, signal)
+        results = await observe('photon.search', () => lookup(query, center, signal))
         reason = 'Точного совпадения нет. Уточните адрес.'
       } catch {
         reason = 'Поиск мест временно недоступен. Повторите адрес позже.'

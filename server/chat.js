@@ -1,3 +1,4 @@
+import { observe, modelResponse } from './monitoring.js'
 import { check } from './validation.js'
 import { createMission, transaction } from './missions.js'
 import { deadlineText } from './notification.js'
@@ -36,43 +37,45 @@ export function chatParser({ AI_BASE_URL, AI_MODEL, AI_API_KEY, TZ }) {
       !models.every((name) => name.endsWith(':free')))
   )
     return
-  return async (turns, now, context) => {
-    const local = new Date(now).toLocaleString('ru', {
-      timeZone: TZ || 'Europe/Moscow',
-      timeZoneName: 'longOffset',
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
+  return (turns, now, context) =>
+    observe('ai.chat', async () => {
+      const local = new Date(now).toLocaleString('ru', {
+        timeZone: TZ || 'Europe/Moscow',
+        timeZoneName: 'longOffset',
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + AI_API_KEY, 'content-type': 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(5 * 60_000),
+        body: JSON.stringify({
+          ...(fallback ? { models } : { model: AI_MODEL }),
+          messages: [
+            {
+              role: 'system',
+              content: instructions + '\nСейчас ' + local + '\nСправочник: ' + JSON.stringify(context),
+            },
+            ...turns,
+          ],
+          response_format: { type: 'json_object' },
+        }),
+      })
+      if (!response.ok) throw Object.assign(Error('Провайдер недоступен'), { status: response.status })
+      const data = await response.json()
+      modelResponse(data)
+      if (data.error) throw Object.assign(Error('Ошибка провайдера'), { status: data.error.code })
+      const answer = data.choices?.[0]?.message?.content
+      if (typeof answer !== 'string' || answer.length > 32000) throw Error('Нет ответа')
+      // Some models wrap even json_object responses in a single Markdown block.
+      const fenced = answer.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)
+      return JSON.parse(fenced?.[1] ?? answer)
     })
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { authorization: 'Bearer ' + AI_API_KEY, 'content-type': 'application/json' },
-      redirect: 'error',
-      signal: AbortSignal.timeout(5 * 60_000),
-      body: JSON.stringify({
-        ...(fallback ? { models } : { model: AI_MODEL }),
-        messages: [
-          {
-            role: 'system',
-            content: instructions + '\nСейчас ' + local + '\nСправочник: ' + JSON.stringify(context),
-          },
-          ...turns,
-        ],
-        response_format: { type: 'json_object' },
-      }),
-    })
-    if (!response.ok) throw Object.assign(Error('Провайдер недоступен'), { status: response.status })
-    const data = await response.json()
-    if (data.error) throw Object.assign(Error('Ошибка провайдера'), { status: data.error.code })
-    const answer = data.choices?.[0]?.message?.content
-    if (typeof answer !== 'string' || answer.length > 32000) throw Error('Нет ответа')
-    // Some models wrap even json_object responses in a single Markdown block.
-    const fenced = answer.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)
-    return JSON.parse(fenced?.[1] ?? answer)
-  }
 }
 
 const normalize = (s) => s.trim().toLowerCase().replaceAll('ё', 'е')
@@ -302,17 +305,19 @@ export async function chatReply(db, parse, chat, id, text) {
   if (account() !== author) return { text: 'Привязка Telegram изменилась. Откройте приложение заново.' }
   try {
     // Commit the entire batch and its receipt together, before the Telegram request.
-    return transaction(db, () => {
-      const reply = applyPlan(db, author, turns, plan, search, Date.now())
-      db.prepare('INSERT INTO telegram_updates VALUES (?,?)').run(id, now)
-      db.prepare('INSERT INTO telegram_replies VALUES (?,?,?,?)').run(
-        id,
-        author,
-        reply.text,
-        reply.mission ?? null,
-      )
-      return reply
-    })
+    return await observe('missions.apply', () =>
+      transaction(db, () => {
+        const reply = applyPlan(db, author, turns, plan, search, Date.now())
+        db.prepare('INSERT INTO telegram_updates VALUES (?,?)').run(id, now)
+        db.prepare('INSERT INTO telegram_replies VALUES (?,?,?,?)').run(
+          id,
+          author,
+          reply.text,
+          reply.mission ?? null,
+        )
+        return reply
+      }),
+    )
   } catch (error) {
     if (error.status !== 400) throw error
     return { text: 'Не удалось разобрать поручение. Миссий не создано. Попробуйте переформулировать.' }

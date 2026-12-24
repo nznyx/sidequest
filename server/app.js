@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { createHash, randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
+import { observe } from './monitoring.js'
 import { chatParser } from './chat.js'
 import { verify } from './db.js'
 import {
@@ -76,7 +77,7 @@ export function app(
     '; HttpOnly; Path=/; Max-Age=' +
     age +
     (secure ? '; Secure; SameSite=None; Partitioned' : '; SameSite=Lax')
-  return createServer(async (req, res) => {
+  async function handle(req, res) {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
     res.setHeader(
@@ -356,5 +357,18 @@ export function app(
       if (!e.status) console.error('Ошибка запроса', e.code || e.name)
       json({ error: e.status ? e.message : 'Ошибка сервера.' })
     }
+  }
+  return createServer((req, res) => {
+    if (!req.url.startsWith('/api/')) return handle(req, res)
+    const path = req.url.split('?', 1)[0]
+    const operation =
+      path === webhookPath
+        ? 'telegram.webhook'
+        : path === '/api/state'
+          ? 'api.poll'
+          : req.method === 'GET'
+            ? 'api.read'
+            : 'api.write'
+    return observe(operation, () => handle(req, res), res)
   })
 }

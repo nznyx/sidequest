@@ -3,6 +3,7 @@ import { restoreGeometry } from './geometry-file.js'
 import { openDB } from './db.js'
 import { app } from './app.js'
 import { botToken, messenger, notify } from './telegram.js'
+import { startMonitoring } from './monitoring.js'
 import { seed } from './demo.js'
 
 const demo = process.argv.includes('--demo')
@@ -22,6 +23,14 @@ const geometryFile = join(process.env.GEOMETRY_DIR || join(data, 'geometry'), 'h
 if (demo) {
   seed(db)
   restoreGeometry(db, geometryFile)
+}
+if (!local && process.env.METRICS_PORT) {
+  startMonitoring({
+    host,
+    port: Number(process.env.METRICS_PORT),
+    file: join(data, 'ai-counters.json'),
+    endpoint: process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
+  })
 }
 const send = token && messenger(token, publicUrl)
 if (send) {

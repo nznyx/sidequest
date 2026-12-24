@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { observe } from './monitoring.js'
 import { chatReply } from './chat.js'
 import { deadlineText } from './notification.js'
 import { check } from './missions.js'
@@ -164,7 +165,8 @@ export function telegramId(data, token, now = Date.now()) {
 }
 
 export function messenger(token, publicUrl) {
-  return async function send(chat_id, text, id, preview, options = {}) {
+  return (...args) => observe('telegram.send', () => send(...args))
+  async function send(chat_id, text, id, preview, options = {}) {
     const original = options.message_id ? options : null
     const url = new URL(publicUrl)
     if (id) url.searchParams.set('mission', id)

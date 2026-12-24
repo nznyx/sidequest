@@ -1,0 +1,69 @@
+x-logging: &limited-logs
+  driver: local
+  options:
+    max-size: "5m"
+    max-file: "2"
+
+services:
+  app:
+    environment:
+      METRICS_PORT: "9464"
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://tempo:4318/v1/traces
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    logging: *limited-logs
+    restart: unless-stopped
+    mem_limit: 144m
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: 90MiB
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=128MB
+      - --storage.tsdb.wal-compression
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - metrics:/prometheus
+  tempo:
+    image: grafana/tempo:3.1.2
+    logging: *limited-logs
+    restart: unless-stopped
+    mem_limit: 144m
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: 90MiB
+    command:
+      - -config.file=/etc/tempo.yaml
+      - -backend-scheduler.provider.work.compaction.block-retention=72h
+      - -backend-worker.compaction.block-retention=72h
+    volumes:
+      - ./monitoring/tempo.yaml:/etc/tempo.yaml:ro
+      - traces:/var/tempo
+  grafana:
+    image: grafana/grafana:12.4.18
+    logging: *limited-logs
+    restart: unless-stopped
+    mem_limit: 192m
+    ports:
+      - "127.0.0.1:3300:3000"
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: 130MiB
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set a unique Grafana password}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/sidequest/overview.json
+    volumes:
+      - ./monitoring/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/dashboards:/etc/sidequest:ro
+      - grafana:/var/lib/grafana
+volumes:
+  metrics:
+  traces:
+  grafana:
