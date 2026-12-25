@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { observe } from './monitoring.js'
 import { chatParser } from './chat.js'
+import { mcpRoutes } from './oauth.js'
 import { verify } from './db.js'
 import {
   check,
@@ -77,6 +78,27 @@ export function app(
     '; HttpOnly; Path=/; Max-Age=' +
     age +
     (secure ? '; Secure; SameSite=None; Partitioned' : '; SameSite=Lax')
+  async function authenticate(login, password) {
+    const now = Date.now()
+    attempts = attempts.filter((time) => now - time < 60000)
+    check(attempts.length < 10, 'Слишком много попыток. Подождите минуту.', 429)
+    attempts.push(now)
+    check(typeof login === 'string' && typeof password === 'string' && password.length <= 256)
+    const row = db.prepare('SELECT id,password FROM users WHERE login=?').get(login.trim())
+    check(
+      (await verify(password, row?.password)) &&
+        row &&
+        db.prepare('SELECT id FROM users WHERE id=? AND password=?').get(row.id, row.password),
+      'Неверный логин или пароль.',
+      401,
+    )
+    return row.id
+  }
+  const mcp =
+    !demo &&
+    publicUrl &&
+    new URL(publicUrl).protocol === 'https:' &&
+    mcpRoutes(db, publicUrl, bot, authenticate, readJson)
   async function handle(req, res) {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
@@ -91,6 +113,7 @@ export function app(
     }
     try {
       const path = new URL(req.url, 'http://localhost').pathname
+      if (mcp && !path.startsWith('/api/') && (await mcp(req, res, path, json)) !== false) return
       if (path === webhookPath) {
         check(receive && req.method === 'POST', 'Нет страницы.', 404)
         checkWebhook(req.headers['x-telegram-bot-api-secret-token'], webhookKey)
@@ -147,23 +170,7 @@ export function app(
           check([1, 2].includes(body.user))
           user = body.user
         } else {
-          attempts = attempts.filter((time) => now - time < 60000)
-          check(attempts.length < 10, 'Слишком много попыток. Подождите минуту.', 429)
-          attempts.push(now)
-          check(
-            typeof body.login === 'string' &&
-              typeof body.password === 'string' &&
-              body.password.length <= 256,
-          )
-          const row = db.prepare('SELECT id,password FROM users WHERE login=?').get(body.login.trim())
-          check(
-            (await verify(body.password, row?.password)) &&
-              row &&
-              db.prepare('SELECT id FROM users WHERE id=? AND password=?').get(row.id, row.password),
-            'Неверный логин или пароль.',
-            401,
-          )
-          user = row.id
+          user = await authenticate(body.login, body.password)
         }
         if (tg) {
           const signature = new URLSearchParams(body.telegram).get('hash')
@@ -360,6 +367,7 @@ export function app(
     }
   }
   return createServer((req, res) => {
+    if (req.url.split('?', 1)[0] === '/mcp') return observe('mcp.request', () => handle(req, res), res)
     if (!req.url.startsWith('/api/')) return handle(req, res)
     const path = req.url.split('?', 1)[0]
     const operation =
