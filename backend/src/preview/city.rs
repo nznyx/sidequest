@@ -267,16 +267,23 @@ impl Scene {
     }
 }
 
-pub(super) fn draw(place: &V) -> Result<(String, Vec<Label>)> {
+fn is_night(lat_rad: f64, lng_deg: f64, due: Option<chrono::DateTime<chrono::Utc>>) -> bool {
+    let Some(t) = due else { return false };
+    let decl =
+        (23.44 * (std::f64::consts::TAU * (t.ordinal() as f64 - 81.) / 365.25).sin()).to_radians();
+    let hour = (t.timestamp().rem_euclid(86400) as f64 / 240. + lng_deg - 180.).to_radians();
+    lat_rad.sin() * decl.sin() + lat_rad.cos() * decl.cos() * hour.cos() < 0.
+}
+
+pub(super) fn draw(
+    place: &V,
+    due: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<(String, Vec<Label>)> {
     let lat = num(&place["lat"]).to_radians();
     let lng = num(&place["lng"]);
     let x = (180. + lng) / 360. * TILES;
     let y = (1. - lat.tan().asinh() / std::f64::consts::PI) / 2. * TILES;
-    let t = chrono::Utc::now();
-    let decl =
-        (23.44 * (std::f64::consts::TAU * (t.ordinal() as f64 - 81.) / 365.25).sin()).to_radians();
-    let hour = (t.timestamp().rem_euclid(86400) as f64 / 240. + lng - 180.).to_radians();
-    let night = lat.sin() * decl.sin() + lat.cos() * decl.cos() * hour.cos() < 0.;
+    let night = is_night(lat, lng, due);
     let client = telegram::client(Duration::from_secs(3))?;
     let base = template(&client)?;
     let mut scene = Scene::default();
@@ -318,4 +325,16 @@ pub(super) fn draw(place: &V) -> Result<(String, Vec<Label>)> {
         svg += &building;
     }
     Ok((svg, scene.labels))
+}
+
+#[test]
+fn lighting_uses_deadline_at_destination_or_daylight() {
+    let lat = 60_f64.to_radians();
+    let at = |time: &str| Some(time.parse::<chrono::DateTime<chrono::Utc>>().unwrap());
+    assert!(!is_night(lat, 30., None));
+    assert!(!is_night(lat, 30., at("2026-12-25T13:00:00+03:00")));
+    let winter = at("2026-12-25T20:10:00+03:00");
+    assert!(is_night(lat, 30., winter));
+    assert!(!is_night(lat, -75., winter));
+    assert!(!is_night(lat, 30., at("2026-06-25T20:10:00+03:00")));
 }

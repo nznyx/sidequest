@@ -245,6 +245,7 @@ fn main() -> Result<()> {
         Some("--demo" | "--local") | None => (),
         _ => bail!("unknown command"),
     }
+    preview::migrate_cache(&db)?;
     if demo {
         settings::seed(&db, &app)?
     }

@@ -142,7 +142,10 @@ pub fn save(db: &Db, user: i64, b: &V, edit: bool, bot: bool) -> Result<i64> {
         if bot && !b["preview"].is_null() {
             let buf = decode(&b["preview"], 1050000)?;
             valid(jpeg(&buf))?;
-            db.execute("INSERT INTO previews VALUES(?,?)", params![id, buf])?;
+            // A legacy client may have rendered the city using its current theme.
+            if place.is_null() {
+                db.execute("INSERT INTO previews VALUES(?,?)", params![id, buf])?;
+            }
         }
         Ok(id)
     })

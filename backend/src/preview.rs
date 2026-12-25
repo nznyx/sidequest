@@ -102,11 +102,8 @@ impl Text<'_> {
     }
 }
 
-fn stamp(a: &App, d: &V) -> String {
-    let Some(t) = d["due"]
-        .as_i64()
-        .and_then(chrono::DateTime::from_timestamp_millis)
-    else {
+fn stamp(a: &App, due: Option<chrono::DateTime<chrono::Utc>>, together: bool) -> String {
+    let Some(t) = due else {
         return "Без срока".into();
     };
     let t = t.with_timezone(&a.tz);
@@ -131,7 +128,7 @@ fn stamp(a: &App, d: &V) -> String {
         .replace("-0", "-");
     format!(
         "{} {} {month}, {} GMT{tz}",
-        if d["together"] == true {
+        if together {
             "Встреча ·"
         } else {
             "До"
@@ -167,6 +164,9 @@ fn render(db: &Db, a: &App, d: &V) -> Result<Vec<u8>> {
     let mut img = RgbImage::from_pixel(720, 720, Rgb([37, 41, 51]));
     let mut svg =
         String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" width="720" height="720">"#);
+    let due = d["due"]
+        .as_i64()
+        .and_then(chrono::DateTime::from_timestamp_millis);
     let kind = s(&d["type"]);
     let inside = &d["inside"];
     let place = &d["place"];
@@ -181,7 +181,7 @@ fn render(db: &Db, a: &App, d: &V) -> Result<Vec<u8>> {
         {
             where_text = s(&place["address"]).to_string();
         }
-        match metrics::observe("snapshot.map", || city::draw(place)) {
+        match metrics::observe("snapshot.map", || city::draw(place, due)) {
             Ok((map, names)) => {
                 svg += &map;
                 labels = names;
@@ -198,7 +198,7 @@ fn render(db: &Db, a: &App, d: &V) -> Result<Vec<u8>> {
         cover(&mut img, &mut svg, kind);
         where_text = "Без места".into();
     }
-    let when = stamp(a, d);
+    let when = stamp(a, due, d["together"] == true);
     let deadline = Text {
         text: &when,
         x: 85.,
@@ -294,6 +294,22 @@ fn render(db: &Db, a: &App, d: &V) -> Result<Vec<u8>> {
     Ok(jpeg)
 }
 
+// Older clients and the first native renderer used the time of capture.
+// Rebuild only map JPEGs, once, on their next read.
+pub fn migrate_cache(db: &Db) -> Result<()> {
+    tx(db, || {
+        if db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 0 {
+            db.execute(
+                "DELETE FROM previews WHERE mission IN
+                 (SELECT id FROM missions WHERE json_extract(details, '$.place.lat') IS NOT NULL)",
+                [],
+            )?;
+            db.pragma_update(None, "user_version", 1)?;
+        }
+        Ok(())
+    })
+}
+
 pub fn for_web(a: &App, db: &Db, b: &V) -> Result<Vec<u8>> {
     let (id, version) = (n(&b["id"]), n(&b["version"]));
     let row = one(
@@ -336,4 +352,35 @@ pub fn load(a: &App, db: &Db, id: i64, version: i64) -> Result<Option<Vec<u8>>> 
         "INSERT INTO previews SELECT id,? FROM missions WHERE id=? AND version=? AND finished IS NULL",
         params![bytes,id,version])?;
     Ok((saved == 1).then_some(bytes))
+}
+
+#[test]
+fn invalidate_only_old_city_images_once() -> Result<()> {
+    let db = Db::open_in_memory()?;
+    db.execute_batch(include_str!("../schema.sql"))?;
+    db.execute_batch(
+        r#"
+        INSERT INTO missions(id,created,details) VALUES
+          (1,0,'{"place":{"lat":60,"lng":30},"due":null}'),
+          (2,0,'{"place":{"lat":60,"lng":30},"due":1800000000000}'),
+          (3,0,'{"place":null,"inside":{"room":"kitchen"}}');
+        INSERT INTO previews SELECT id,X'01' FROM missions;
+    "#,
+    )?;
+    migrate_cache(&db)?;
+    assert_eq!(
+        rows(&db, "SELECT mission FROM previews", [])?,
+        vec![json!({"mission":3})]
+    );
+    db.execute("INSERT INTO previews VALUES (1,X'02')", [])?;
+    migrate_cache(&db)?;
+    assert_eq!(
+        one(
+            &db,
+            "SELECT hex(jpeg) AS bytes FROM previews WHERE mission=1",
+            []
+        )?["bytes"],
+        "02"
+    );
+    Ok(())
 }
