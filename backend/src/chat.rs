@@ -687,13 +687,12 @@ fn turn_with(
     }
     tx(db, || {
         linked()?;
-        let mut lines = vec![];
-        let mut last = None;
+        let mut cards = Vec::new();
         for c in &calls {
             let name = s(&c["name"]);
             let result = sess.call(name, &c["args"])?;
             let id = n(&result["id"]);
-            last = Some(id);
+
             let row = one(
                 db,
                 "SELECT m.details,u.name FROM missions m JOIN users u ON u.id=m.assignee WHERE m.id=?",
@@ -708,7 +707,8 @@ fn turn_with(
             } else {
                 s(&row["name"])
             };
-            lines.push(
+            cards.push((
+                id,
                 format!(
                     "{}\n{}\n{} · {}\n{}",
                     match name {
@@ -723,12 +723,19 @@ fn turn_with(
                 )
                 .trim()
                 .to_string(),
-            )
+            ))
         }
-        finish(
-            &lines.join("\n\n"),
-            if lines.len() == 1 { last } else { None },
-        )
+        let (id, text) = &cards[0];
+        finish(text, Some(*id))?;
+        if create {
+            for (mission, caption) in cards {
+                db.execute(
+                    "INSERT INTO telegram_reply_cards VALUES(?,?,?)",
+                    params![update, mission, caption],
+                )?;
+            }
+        }
+        Ok(())
     })
 }
 // Smoke test the configured provider using an isolated, synthetic conversation.
@@ -873,6 +880,116 @@ mod tests {
         session.call("finish_mission", &finish)?;
         assert!(session.call("finish_mission", &finish).is_err());
         assert_eq!(one(&db, "SELECT count(*) n FROM missions", [])?["n"], 1);
+        Ok(())
+    }
+    #[test]
+    fn chat_photos_retry_only_undelivered_cards() -> Result<()> {
+        let (_dir, a, db) = fixture();
+        let calls = [
+            call(
+                "create_mission",
+                json!({"who":"self","type":"gift","title":"Подарок","note":"Личный код"}),
+            ),
+            call(
+                "create_mission",
+                json!({"who":"partner","type":"coffee","title":"Кофе"}),
+            ),
+        ];
+        turn_with(
+            &a,
+            &db,
+            1,
+            77,
+            &json!({"text":"Два поручения"}),
+            10,
+            |_, _, _| Ok(json!({"tool_calls":calls})),
+        )?;
+        let receipt = one(&db, "SELECT * FROM telegram_replies WHERE id=10", [])?;
+        let mut sent = 0;
+        let result = telegram::deliver(&a, &db, 77, &receipt, 45, |method, b, photo| {
+            sent += 1;
+            let bytes = photo.unwrap();
+            let img = image::load_from_memory(&bytes)?;
+            assert_eq!((img.width(), img.height()), (720, 720));
+            assert_eq!(b["chat_id"], 77);
+            let keys = &b["reply_markup"]["inline_keyboard"];
+            if sent == 1 {
+                assert_eq!(method, "editMessageMedia");
+                assert_eq!(b["message_id"], 45);
+                assert_eq!(b["media"]["media"], "attach://photo");
+                assert!(s(&b["media"]["caption"]).contains("Подарок"));
+                assert!(!b.to_string().contains("Личный код"));
+                assert_eq!(keys[1][0]["callback_data"], "finish:1");
+                assert_eq!(bytes, preview::load(&db, 1)?.unwrap());
+                return Ok(json!(true));
+            }
+            assert_eq!(method, "sendPhoto");
+            assert!(s(&b["caption"]).contains("Кофе"));
+            assert!(keys[1].is_null());
+            bail!("transport failure")
+        });
+        assert!(result.is_err());
+        assert_eq!(sent, 2);
+        let mut retried = 0;
+        telegram::deliver(&a, &db, 77, &receipt, 0, |method, b, photo| {
+            retried += 1;
+            assert_eq!(method, "sendPhoto");
+            assert_eq!(photo, preview::load(&db, 2)?);
+            assert!(s(&b["caption"]).contains("Кофе"));
+            assert!(b["message_id"].is_null());
+            assert!(
+                s(&b["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"])
+                    .ends_with("mission=2")
+            );
+            Ok(json!({"message_id":46}))
+        })?;
+        assert_eq!(retried, 1);
+        assert!(one(&db, "SELECT * FROM telegram_reply_cards", [])?.is_null());
+        assert!(one(&db, "SELECT * FROM telegram_replies", [])?.is_null());
+        assert_eq!(
+            one(
+                &db,
+                "SELECT message_id FROM telegram_actions WHERE mission=1",
+                []
+            )?["message_id"],
+            45
+        );
+        Ok(())
+    }
+    #[test]
+    fn chat_photo_rejected_falls_back_to_text_with_keyboard() -> Result<()> {
+        let (_dir, a, db) = fixture();
+        let create = call(
+            "create_mission",
+            json!({"who":"self","type":"parcel","title":"Забрать заказ"}),
+        );
+        turn_with(
+            &a,
+            &db,
+            1,
+            77,
+            &json!({"text":"Поручение"}),
+            10,
+            |_, _, _| Ok(response(create.clone())),
+        )?;
+        let receipt = one(&db, "SELECT * FROM telegram_replies WHERE id=10", [])?;
+        let mut methods = Vec::new();
+        telegram::deliver(&a, &db, 77, &receipt, 0, |method, b, photo| {
+            methods.push(method.to_owned());
+            assert_eq!(
+                b["reply_markup"]["inline_keyboard"][1][0]["callback_data"],
+                "finish:1"
+            );
+            if method == "sendPhoto" {
+                assert!(photo.is_some());
+                assert_eq!(b["caption"], receipt["text"]);
+                bail!(Fault(400, "bad image".into()))
+            }
+            assert!(photo.is_none());
+            assert_eq!(b["text"], receipt["text"]);
+            Ok(json!({"message_id":47}))
+        })?;
+        assert_eq!(methods, ["sendPhoto", "sendMessage"]);
         Ok(())
     }
     #[test]

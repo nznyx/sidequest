@@ -3,3 +3,4 @@
 backend/target/
 !server/example.json
 !dist/
+!public/covers.webp

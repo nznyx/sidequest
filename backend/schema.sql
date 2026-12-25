@@ -41,6 +41,12 @@ PRAGMA busy_timeout=5000;
       status TEXT NOT NULL DEFAULT 'new', details TEXT NOT NULL,
       version INTEGER NOT NULL DEFAULT 1, announced INTEGER, reminder INTEGER
     );
+    -- Each mission created in one chat turn has its own photo and keyboard.
+    CREATE TABLE IF NOT EXISTS telegram_reply_cards (
+      reply INTEGER NOT NULL REFERENCES telegram_replies ON DELETE CASCADE,
+      mission INTEGER NOT NULL REFERENCES missions ON DELETE CASCADE,
+      caption TEXT NOT NULL, PRIMARY KEY(reply,mission)
+    );
     CREATE TABLE IF NOT EXISTS telegram_messages (
       mission INTEGER PRIMARY KEY REFERENCES missions ON DELETE CASCADE,
       chat INTEGER NOT NULL, message_id INTEGER NOT NULL, photo INTEGER NOT NULL, pending INTEGER NOT NULL

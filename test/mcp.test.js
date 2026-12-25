@@ -31,11 +31,11 @@ const post = (body, headers = {}) => ({
 })
 const form = (data, headers) => ({ method: 'POST', headers, body: new URLSearchParams(data) })
 
-async function setup(t) {
+async function setup(t, token = 'test:stub') {
   const db = fixture()
   await account(db, 'one', 'Саша', 'test-fixture')
   await account(db, 'two', 'Катя', 'test-fixture')
-  const server = await rust(db, { publicUrl: issuer, token: 'test:stub' })
+  const server = await rust(db, { publicUrl: issuer, token })
   t.after(() => {
     server.close()
     db.close()
@@ -156,6 +156,13 @@ for (const method of ['none', 'client_secret_basic', 'client_secret_post']) {
       assert.ok(refresh_token)
       const first = await (await rpc(access_token, call())).json()
       assert.equal(first.result.structuredContent.url, issuer + '/?mission=1')
+      const [text, image] = first.result.content
+      assert.equal(text.type, 'text')
+      assert.equal(image.type, 'image')
+      assert.equal(image.mimeType, 'image/jpeg')
+      const jpeg = Buffer.from(image.data, 'base64')
+      assert.ok(jpeg.length > 10000)
+      assert.deepEqual(jpeg, Buffer.from(db.prepare('SELECT jpeg FROM previews WHERE mission=1').get().jpeg))
       assert.deepEqual((await (await rpc(access_token, call())).json()).result, first.result)
       for (const extra of [
         { author: 1 },
@@ -184,6 +191,20 @@ for (const method of ['none', 'client_secret_basic', 'client_secret_post']) {
     },
   )
 }
+
+test('Creation without Telegram returns an image but retries cannot reveal later edits', async (t) => {
+  const { client, grant, rpc, db } = await setup(t, '')
+  const c = await client()
+  const { access_token } = await (await c.token(await grant(c))).json()
+  const create = async () => (await (await rpc(access_token, call())).json()).result
+  const first = await create()
+  assert.equal(first.content[1].mimeType, 'image/jpeg')
+  db.prepare('UPDATE missions SET version=version+1 WHERE id=1').run()
+  db.prepare('UPDATE previews SET jpeg=? WHERE mission=1').run(Buffer.from('later preview'))
+  const retry = await create()
+  assert.deepEqual(retry.structuredContent, first.structuredContent)
+  assert.deepEqual(retry.content, [first.content[0]])
+})
 
 test('Discovery, browser consent, decline, redirect and resource binding, one-time codes and password reset', async (t) => {
   const { send, client, page, grant, rpc, db } = await setup(t)

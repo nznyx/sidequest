@@ -15,7 +15,7 @@
     "pretest": "npm run typecheck",
     "test": "cargo test --locked --manifest-path backend/Cargo.toml && cargo build --locked --manifest-path backend/Cargo.toml && node --test test/*.test.js",
     "test:ui": "npm run build && cargo build --locked --manifest-path backend/Cargo.toml && node test/browser.js",
-    "pack:server": "npm run build && COPYFILE_DISABLE=1 tar -czf sidequest.tar.gz .env.example connect-ai .dockerignore Dockerfile compose.yaml compose.monitoring.yaml monitoring Caddyfile package.json dist server/example.json backend/Cargo.* backend/*.json backend/*.sql backend/*.txt backend/src public/neva.webp public/covers.webp README.md RESEARCH.md docs/*.md docs/screenshots/*.jpg docs/screenshots/monitoring.png",
+    "pack:server": "npm run build && COPYFILE_DISABLE=1 tar -czf sidequest.tar.gz .env.example connect-ai .dockerignore Dockerfile compose.yaml compose.monitoring.yaml monitoring Caddyfile package.json dist server/example.json backend/Cargo.* backend/*.json backend/*.sql backend/*.txt backend/src backend/assets public/neva.webp public/covers.webp README.md RESEARCH.md docs/*.md docs/screenshots/*.jpg docs/screenshots/monitoring.png",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

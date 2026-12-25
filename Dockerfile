@@ -1,6 +1,7 @@
 FROM rust:1.98-bookworm AS build
 WORKDIR /src
 COPY backend/ backend/
+COPY public/covers.webp public/covers.webp
 COPY server/example.json server/example.json
 RUN cargo build --locked --release --manifest-path backend/Cargo.toml
 

@@ -1,6 +1,5 @@
 use super::*;
 use reqwest::blocking::{Client, multipart};
-use rusqlite::OptionalExtension;
 pub fn token() -> Result<String> {
     let t = env("BOT_TOKEN");
     match env("TELEGRAM_ENABLED").as_str() {
@@ -307,32 +306,114 @@ pub fn receive(a: &App, b: &V) -> Result<Response> {
     if receipt.is_null() || !linked()? {
         return Ok(ok);
     }
-    let id = receipt["mission"].as_i64();
-    let finish=id.is_some()&&!one(&db,"SELECT 1 FROM missions WHERE id=?1 AND finished IS NULL AND (assignee=?2 OR (author=?2 AND json_extract(details,'$.together')))",params![id,user])?.is_null();
-    let mut payload =
-        json!({"chat_id":chat,"text":receipt["text"],"reply_markup":keyboard(a,id,finish)});
-    let mut sent = None;
-    if progress > 0 {
-        payload["message_id"] = json!(progress);
-        match request(a, "editMessageText", payload.clone(), None) {
-            Ok(_) => sent = Some(progress),
-            Err(e)
-                if e.downcast_ref::<Fault>()
-                    .is_some_and(|f| matches!(f.0, 400 | 404)) => {}
-            Err(e) => return Err(e),
-        }
-        remove(&mut payload, "message_id");
-    }
-    let message = if let Some(m) = sent {
-        m
-    } else {
-        n(&request(a, "sendMessage", payload, None)?["message_id"])
-    };
-    if let Some(i) = id {
-        action(&db, chat, i, message)?
-    }
-    db.execute("DELETE FROM telegram_replies WHERE id=?", [update])?;
+    deliver(a, &db, chat, &receipt, progress, |method, body, photo| {
+        request(a, method, body, photo)
+    })?;
     Ok(ok)
+}
+
+type Sender<'a> = dyn FnMut(&str, V, Option<Vec<u8>>) -> Result<V> + 'a;
+
+pub(crate) fn deliver(
+    a: &App,
+    db: &Db,
+    chat: i64,
+    receipt: &V,
+    mut progress: i64,
+    mut send: impl FnMut(&str, V, Option<Vec<u8>>) -> Result<V>,
+) -> Result<()> {
+    let update = n(&receipt["id"]);
+    let user = n(&receipt["user"]);
+    let mut parts = rows(
+        db,
+        "SELECT mission,caption AS text FROM telegram_reply_cards WHERE reply=? ORDER BY mission",
+        [update],
+    )?;
+    let created = !parts.is_empty();
+    if !created {
+        parts.push(receipt.clone());
+    }
+    let count = parts.len();
+    for (i, part) in parts.iter().enumerate() {
+        let id = part["mission"].as_i64();
+        let finish = id.is_some()
+            && !one(
+                db,
+                "SELECT 1 FROM missions WHERE id=?1 AND finished IS NULL
+             AND (assignee=?2 OR (author=?2 AND json_extract(details,'$.together')))",
+                params![id, user],
+            )?
+            .is_null();
+        let photo = if created {
+            preview::created(db, n(&part["mission"]))?
+        } else {
+            None
+        };
+        if one(db, "SELECT telegram FROM users WHERE id=?", [user])?["telegram"] != chat {
+            return Ok(());
+        }
+        let payload = json!({"chat_id":chat,"reply_markup":keyboard(a,id,finish)});
+        let message = send_card(&mut send, payload, &part["text"], photo, progress)?;
+        progress = 0;
+        tx(db, || {
+            if let Some(id) = id {
+                action(db, chat, id, n(&message["message_id"]))?
+            }
+            if i + 1 == count {
+                db.execute("DELETE FROM telegram_replies WHERE id=?", [update])?;
+            } else {
+                db.execute(
+                    "DELETE FROM telegram_reply_cards WHERE reply=? AND mission=?",
+                    params![update, id],
+                )?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+fn send_card(
+    send: &mut Sender,
+    payload: V,
+    text: &V,
+    mut photo: Option<Vec<u8>>,
+    mut progress: i64,
+) -> Result<V> {
+    loop {
+        let mut body = payload.clone();
+        let method = match (progress > 0, photo.is_some()) {
+            (true, true) => {
+                body["media"] = json!({"type":"photo","media":"attach://photo","caption":text});
+                "editMessageMedia"
+            }
+            (false, true) => {
+                body["caption"] = text.clone();
+                "sendPhoto"
+            }
+            (true, false) => {
+                body["text"] = text.clone();
+                "editMessageText"
+            }
+            (false, false) => {
+                body["text"] = text.clone();
+                "sendMessage"
+            }
+        };
+        if progress > 0 {
+            body["message_id"] = json!(progress);
+        }
+        match send(method, body, photo.clone()) {
+            Ok(_) if progress > 0 => return Ok(json!({"message_id":progress})),
+            Ok(sent) => return Ok(sent),
+            Err(e) => match e.downcast_ref::<Fault>().map(|f| f.0) {
+                Some(404) if progress > 0 => progress = 0,
+                Some(400 | 413) if photo.is_some() => photo = None,
+                Some(400) if progress > 0 => progress = 0,
+                _ => return Err(e),
+            },
+        }
+    }
 }
 pub fn deadline(a: &App, d: &V) -> String {
     if let Some(t) = chrono::DateTime::from_timestamp_millis(n(&d["due"]))
@@ -425,7 +506,7 @@ pub fn notify(a: &App) -> Result<()> {
             continue;
         }
         contacted.insert(chat);
-        let mut payload = json!({"chat_id":chat,"reply_markup":keyboard(a,Some(id),true)});
+        let payload = json!({"chat_id":chat,"reply_markup":keyboard(a,Some(id),true)});
         let mut reply = None;
         if remind && let Some(mid) = target["message_id"].as_i64() {
             let mut p = payload.clone();
@@ -449,18 +530,14 @@ pub fn notify(a: &App) -> Result<()> {
         let sent = if let Some(v) = reply {
             v
         } else {
-            let preview: Option<Vec<u8>> = db
-                .query_row("SELECT jpeg FROM previews WHERE mission=?", [id], |r| {
-                    r.get(0)
-                })
-                .optional()?;
-            let (method, k) = if preview.is_some() {
-                ("sendPhoto", "caption")
-            } else {
-                ("sendMessage", "text")
-            };
-            payload[k] = json!(card(a, &d, s(&row["name"]), remind, false).0);
-            let Ok(sent) = request(a, method, payload, preview) else {
+            let text = json!(card(a, &d, s(&row["name"]), remind, false).0);
+            let Ok(sent) = send_card(
+                &mut |method, body, photo| request(a, method, body, photo),
+                payload,
+                &text,
+                preview::load(&db, id)?,
+                0,
+            ) else {
                 continue;
             };
             sent
@@ -491,11 +568,7 @@ pub fn notify(a: &App) -> Result<()> {
         if done || settings::prefs(&db, n(&row["assignee"]))?["missions"] == true {
             let (t, entities) = card(a, &parse(&row["details"])?, s(&row["name"]), false, done);
             let mut b = json!({"chat_id":row["chat"],"message_id":row["message_id"],"reply_markup":keyboard(a,Some(id),!done)});
-            let preview: Option<Vec<u8>> = db
-                .query_row("SELECT jpeg FROM previews WHERE mission=?", [id], |r| {
-                    r.get(0)
-                })
-                .optional()?;
+            let preview = preview::load(&db, id)?;
             let method = if preview.is_some() {
                 b["media"] = json!({"type":"photo","media":"attach://photo","caption":t,"caption_entities":entities});
                 "editMessageMedia"

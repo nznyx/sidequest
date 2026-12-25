@@ -28,6 +28,7 @@ mod http;
 mod metrics;
 mod missions;
 mod oauth;
+mod preview;
 mod settings;
 mod telegram;
 mod tools;

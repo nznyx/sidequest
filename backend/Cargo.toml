@@ -5,6 +5,8 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1"
+ab_glyph = "0.2"
+image = {version = "0.25", default-features = false, features = ["jpeg","webp"]}
 axum = "0.8"
 base64 = "0.22"
 chrono = "0.4"
