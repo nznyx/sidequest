@@ -1,0 +1,13 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#151621</item>
+        <item name="android:colorAccent">#FF699C</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <color name="ink">#151621</color>
+    <string name="widget_description">Ваши ближайшие и совместные миссии со сроками</string>
+    <string name="missions">Миссии</string>
+    <string name="refresh">Обновить</string>
+    <string name="create">Новая миссия</string>
+    <string name="upcoming">Ближайшие и совместные миссии</string>
+</resources>
