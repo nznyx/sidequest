@@ -1,18 +1,18 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3 } from 'lucide-react'
-import { Close } from './shared.jsx'
+import { Close } from './shared.tsx'
 
-const pad = (n) => String(n).padStart(2, '0')
-const dayLabel = (d) => d.toLocaleDateString('ru', { day: 'numeric', month: 'long', year: 'numeric' })
+const pad = (n: number) => String(n).padStart(2, '0')
+const dayLabel = (d: Date) => d.toLocaleDateString('ru', { day: 'numeric', month: 'long', year: 'numeric' })
 
-function Calendar({ selected, onPick }) {
+function Calendar({ selected, onPick }: { selected: Date | null; onPick: (day: Date) => void }) {
   const [month, setMonth] = useState(() => {
-    const start = selected && selected > Date.now() ? selected : new Date()
+    const start = selected && +selected > Date.now() ? selected : new Date()
     return new Date(start.getFullYear(), start.getMonth(), 1)
   })
   const today = new Date()
   today.setHours(0, 0, 0, 0)
-  const date = (day, offset = 0) => new Date(month.getFullYear(), month.getMonth() + offset, day)
+  const date = (day: number, offset = 0) => new Date(month.getFullYear(), month.getMonth() + offset, day)
   const count = date(0, 1).getDate()
   return (
     <div className="dueCalendar">
@@ -52,20 +52,38 @@ function Calendar({ selected, onPick }) {
   )
 }
 
-function Wheel({ label, value, max, onPick }) {
-  const wheel = useRef()
-  const typed = useRef()
-  const height = () => wheel.current.firstElementChild.offsetHeight
+function Wheel({
+  label,
+  value,
+  max,
+  onPick,
+}: {
+  label: string
+  value: number
+  max: number
+  onPick: (value: number) => void
+}) {
+  const wheel = useRef<HTMLDivElement>(null)
+  const typed = useRef<{ at: number; digit: number } | null>(null)
+  const height = () => (wheel.current!.firstElementChild as HTMLElement).offsetHeight
   // Only align on mount. Repositioning on every scroll event would interrupt touch inertia.
   useLayoutEffect(() => {
-    wheel.current.scrollTop = value * height()
+    wheel.current!.scrollTop = value * height()
   }, [])
-  function pick(n) {
-    wheel.current.scrollTop = n * height()
+  function pick(n: number) {
+    wheel.current!.scrollTop = n * height()
     onPick(n)
   }
-  function keyDown(e) {
-    const step = { ArrowUp: -1, ArrowDown: 1, PageUp: -5, PageDown: 5, Home: -max, End: max }[e.key]
+  function keyDown(e: React.KeyboardEvent) {
+    const steps: Record<string, number> = {
+      ArrowUp: -1,
+      ArrowDown: 1,
+      PageUp: -5,
+      PageDown: 5,
+      Home: -max,
+      End: max,
+    }
+    const step = steps[e.key]
     if (step !== undefined) {
       typed.current = null
       pick(Math.max(0, Math.min(max, value + step)))
@@ -102,34 +120,40 @@ function Wheel({ label, value, max, onPick }) {
   )
 }
 
-export default function Deadline({ due, onChange }) {
-  const [panel, setPanel] = useState(null)
+export default function Deadline({
+  due,
+  onChange,
+}: {
+  due: number | null
+  onChange: (value: number | null) => void
+}) {
+  const [panel, setPanel] = useState<'time' | 'date' | null>(null)
   const [autoDay, setAutoDay] = useState(false)
-  const box = useRef()
+  const box = useRef<HTMLDivElement>(null)
   const selected = new Date(due ?? Date.now() + 3600000)
   const time = pad(selected.getHours()) + ':' + pad(selected.getMinutes())
   useLayoutEffect(() => {
-    if (panel) box.current.scrollIntoView({ block: 'nearest' })
+    if (panel) box.current!.scrollIntoView({ block: 'nearest' })
   }, [panel])
-  function toggle(next) {
+  function toggle(next: 'date' | 'time') {
     setAutoDay(!due && next === 'time')
     if (!due && next === 'time') onChange(selected.setSeconds(0, 0))
     setPanel(next === panel ? null : next)
   }
-  function chooseDay(day) {
+  function chooseDay(day: Date) {
     day.setHours(selected.getHours(), selected.getMinutes())
-    if (!due && day <= Date.now()) day.setHours(23, 59)
+    if (!due && +day <= Date.now()) day.setHours(23, 59)
     setAutoDay(false)
     onChange(+day)
     setPanel('time')
   }
-  function chooseTime(hour, minute) {
+  function chooseTime(hour: number, minute: number) {
     const day = autoDay ? new Date() : new Date(selected)
     day.setHours(hour, minute, 0, 0)
-    if (autoDay && day <= Date.now()) day.setDate(day.getDate() + 1)
+    if (autoDay && +day <= Date.now()) day.setDate(day.getDate() + 1)
     onChange(+day)
   }
-  function finish(value) {
+  function finish(value: number | null) {
     onChange(value)
     setPanel(null)
   }
@@ -141,7 +165,10 @@ export default function Deadline({ due, onChange }) {
           [60, 'Через час'],
           [180, 'Через 3 ч'],
         ].map(([min, label]) => (
-          <button key={min} onClick={() => finish(new Date(Date.now() + min * 60000).setSeconds(0, 0))}>
+          <button
+            key={min}
+            onClick={() => finish(new Date(Date.now() + Number(min) * 60000).setSeconds(0, 0))}
+          >
             {label}
           </button>
         ))}

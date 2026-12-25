@@ -1,8 +1,9 @@
+import type { Forecast } from './types.ts'
 import SunCalc from 'suncalc'
 
-export function daylight(now, weather) {
+export function daylight(now: number, weather: Forecast | null) {
   const [rise, set] = [weather?.daily?.sunrise?.[0], weather?.daily?.sunset?.[0]]
-  if (Number.isFinite(rise) && Number.isFinite(set) && rise < set) {
+  if (rise != null && set != null && Number.isFinite(rise) && Number.isFinite(set) && rise < set) {
     const sec = now / 1000
     if (sec >= rise - 900 && sec < Math.min(rise + 2700, (rise + set) / 2)) return 'sunrise'
     if (sec >= Math.max(set - 2700, (rise + set) / 2) && sec <= set + 900) return 'sunset'
@@ -18,10 +19,16 @@ export function daylight(now, weather) {
   if (h >= 18) return 'sunset'
   return 'day'
 }
-export function localClock(ms, offset) {
+export function localClock(ms: number, offset: number) {
   return new Date(ms + offset * 1000).toISOString().slice(11, 16)
 }
-export function lighting(now, weather, area, mode, clock) {
+export function lighting(
+  now: number,
+  weather: Forecast | null,
+  area: string | null,
+  mode: string,
+  clock: string,
+) {
   const [lat, lng] = (area || '59.9,30.3').split(',').map(Number)
   const offset = weather?.utc_offset_seconds ?? -new Date(now).getTimezoneOffset() * 60
   const start = Math.floor((now + offset * 1000) / 86400000) * 86400000 - offset * 1000
@@ -30,7 +37,7 @@ export function lighting(now, weather, area, mode, clock) {
   const rise = weather?.daily?.sunrise?.[0] || +times.sunrise / 1000
   const set = weather?.daily?.sunset?.[0] || +times.sunset / 1000
   const time = clock ? start + (Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3))) * 60000 : now
-  const preset = {
+  const preset: Record<string, number> = {
     sunrise: rise * 1000 + 1200000,
     sunset: set * 1000 - 1200000,
     day: +times.solarNoon,
@@ -42,7 +49,7 @@ export function lighting(now, weather, area, mode, clock) {
   const theme =
     mode !== 'auto'
       ? mode
-      : Number.isFinite(rise) && Number.isFinite(set) && rise < set
+      : rise != null && set != null && Number.isFinite(rise) && Number.isFinite(set) && rise < set
         ? daylight(date, { daily: { sunrise: [rise], sunset: [set] } })
         : position.altitude > 0
           ? 'day'
@@ -56,7 +63,7 @@ export function lighting(now, weather, area, mode, clock) {
         : position.altitude
   return { theme, offset, date, rise, set, altitude, azimuth: position.azimuth }
 }
-export function weatherType(code) {
+export function weatherType(code: number | undefined) {
   if (code == null || code === 0) return 'clear'
   if (code <= 2) return 'clouds'
   if (code === 3) return 'overcast'

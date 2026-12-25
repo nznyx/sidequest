@@ -1,27 +1,28 @@
-import { transformRequest } from './tiles.js'
+import type { Action, Place, Task, Mission, Plan, Sky, CityMap } from './types.ts'
+import { transformRequest } from './tiles.ts'
 import React, { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { createPortal } from 'react-dom'
 import maplibregl from 'maplibre-gl'
 import { Camera, Clock3, Download, LoaderCircle } from 'lucide-react'
-import { style, illuminate } from './mapStyle.js'
-import { localLighting } from './scenery.js'
-import { addPOI } from './poi.js'
-import { deadlineText } from '../server/notification.js'
-import { Close, TypeIcon, missionIcon, HeartMark, coverIndex } from './shared.jsx'
-import { Floor } from './Floor.jsx'
+import { style, illuminate } from './mapStyle.ts'
+import { localLighting } from './scenery.ts'
+import { addPOI } from './poi.ts'
+import { deadlineText } from '../server/notification.ts'
+import { Close, TypeIcon, missionIcon, HeartMark, coverIndex } from './shared.tsx'
+import { Floor } from './Floor.tsx'
 
 const size = 720
 const snapshotZoom = 16.8
 const snapshotPitch = 50
 
-async function drawMap(ctx, place, sky) {
+async function drawMap(ctx: CanvasRenderingContext2D, place: Place, sky: Sky) {
   const el = document.createElement('div')
   el.style.cssText = 'position:fixed;left:-2000px;top:0;width:480px;height:480px;pointer-events:none;'
   el.setAttribute('aria-hidden', 'true')
   document.body.append(el)
-  let map, stop, timer
+  let map!: CityMap, stop: Action | undefined, timer: number | undefined
   try {
     map = new maplibregl.Map({
       container: el,
@@ -37,8 +38,8 @@ async function drawMap(ctx, place, sky) {
       fadeDuration: 0,
       canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
     })
-    await new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(Error('Карта не успела загрузиться.')), 10500)
+    await new Promise<void>((resolve, reject) => {
+      timer = window.setTimeout(() => reject(Error('Карта не успела загрузиться.')), 10500)
       let tiled = false
       map.on('sourcedata', (e) => {
         if (e.sourceId === 'city' && e.tile?.state === 'loaded') tiled = true
@@ -64,48 +65,56 @@ async function drawMap(ctx, place, sky) {
     el.remove()
   }
 }
-async function loadImage(src) {
+async function loadImage(src: string) {
   const img = new Image()
   img.src = src
   await img.decode()
   return img
 }
-async function rasterSVG(component, width, height, color = '#1c172b') {
+async function rasterSVG(component: React.ReactElement, width: number, height: number, color = '#1c172b') {
   const rootNode = document.createElement('div')
   const root = createRoot(rootNode)
   flushSync(() => root.render(component))
-  const svg = rootNode.querySelector('svg')
-  svg.setAttribute('width', width)
-  svg.setAttribute('height', height)
+  const svg = rootNode.querySelector('svg')!
+  svg.setAttribute('width', String(width))
+  svg.setAttribute('height', String(height))
   svg.setAttribute('color', color)
   const source = new XMLSerializer().serializeToString(svg)
   root.unmount()
   return loadImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(source))
 }
 
-function line(ctx, text, x, y, max) {
+function line(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, max: number) {
   let s = String(text)
   while (s.length > 1 && ctx.measureText(s).width > max) s = s.slice(0, -1)
   ctx.fillText(s === text ? s : s.trimEnd() + '…', x, y)
 }
-function round(ctx, x, y, w, h, r, fill) {
+function round(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  fill: string,
+) {
   ctx.fillStyle = fill
   ctx.beginPath()
   ctx.roundRect(x, y, w, h, r)
   ctx.fill()
 }
-export async function makeSnapshot(m, sky, plan, timeZone) {
+export async function makeSnapshot(m: Task, sky: Sky, plan: Plan | null | undefined, timeZone: string) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = size
-  const ctx = canvas.getContext('2d', { alpha: false })
+  const ctx = canvas.getContext('2d', { alpha: false })!
   ctx.fillStyle = '#252933'
   ctx.fillRect(0, 0, size, size)
   if (m.place) await drawMap(ctx, m.place, sky)
   else if (m.inside) {
-    const floor = plan?.floors.find((f) => f.level === m.inside.level)
+    const floor = plan?.floors.find((f) => f.level === m.inside!.level)
     if (!floor) throw Error('План этажа недоступен.')
     const img = await rasterSVG(
-      <Floor floor={floor} selection={m.inside} floorHeight={plan.floorHeight} />,
+      <Floor floor={floor} selection={m.inside} floorHeight={plan!.floorHeight} />,
       676,
       425,
     )
@@ -186,7 +195,7 @@ export async function makeSnapshot(m, sky, plan, timeZone) {
   ctx.font = '600 27px "Onest Variable", sans-serif'
   ctx.fillStyle = m.inside ? '#74eed5' : '#ffc3d5'
   const where = m.inside
-    ? m.inside.level + ' этаж · ' + m.inside.label
+    ? m.inside!.level + ' этаж · ' + m.inside.label
     : m.place?.address && m.title.toLowerCase().includes(m.place.name.toLowerCase())
       ? m.place.address
       : m.place?.name || 'Без места'
@@ -199,14 +208,26 @@ export async function makeSnapshot(m, sky, plan, timeZone) {
   return canvas.toDataURL('image/jpeg', 0.9).split(',')[1]
 }
 
-export function Preview({ mission, sky, plan, timeZone, bot }) {
+export function Preview({
+  mission,
+  sky,
+  plan,
+  timeZone,
+  bot,
+}: {
+  mission: Mission
+  sky: Sky
+  plan?: Plan | null
+  timeZone: string
+  bot: boolean
+}) {
   const label = bot ? 'Снимок для Telegram' : 'Снимок миссии'
-  const [image, setImage] = useState(null)
+  const [image, setImage] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const dialog = useRef()
+  const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    if (image) dialog.current.showModal()
+    if (image) dialog.current!.showModal()
   }, [image])
   async function show() {
     setError('')
@@ -214,7 +235,7 @@ export function Preview({ mission, sky, plan, timeZone, bot }) {
     try {
       setImage('data:image/jpeg;base64,' + (await makeSnapshot(mission, sky, plan, timeZone)))
     } catch (e) {
-      setError(e.message)
+      setError((e as Error).message)
     } finally {
       setLoading(false)
     }
@@ -229,7 +250,7 @@ export function Preview({ mission, sky, plan, timeZone, bot }) {
         createPortal(
           <dialog className="snapshot" ref={dialog} onClose={() => setImage(null)}>
             <img src={image} alt={label} />
-            <Close onClick={() => dialog.current.close()} />
+            <Close onClick={() => dialog.current!.close()} />
             <a href={image} download="sidequest.jpg">
               <Download size={18} />
               Скачать снимок

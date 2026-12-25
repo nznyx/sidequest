@@ -1,5 +1,5 @@
-import { categories, placeColors, check, place, string } from '../../server/validation.js'
-import { normalizePlan, roomTarget } from '../../server/plan.js'
+import { categories, placeColors, check, place, string } from '../../server/validation.ts'
+import { normalizePlan, roomTarget } from '../../server/plan.ts'
 
 export function notifications(db, user) {
   const row = db.prepare('SELECT missions,reminders FROM notification_settings WHERE user=?').get(user)

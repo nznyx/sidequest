@@ -1,4 +1,6 @@
-import { tiles, tileXY } from './tiles.js'
+import type { Place, FavoritesLayer, CityMap } from './types.ts'
+import type { GeoJSONSource, VectorTileSource, ExpressionSpecification } from 'maplibre-gl'
+import { tiles, tileXY } from './tiles.ts'
 import { VectorTile } from '@mapbox/vector-tile'
 import Pbf from 'pbf'
 import {
@@ -11,10 +13,10 @@ import {
   isSport,
   matchBrand,
   searchPlaces,
-} from './places.js'
-import { businesses, streetFilter } from './mapStyle.js'
+} from './places.ts'
+import { businesses, streetFilter } from './mapStyle.ts'
 
-const data = (points) => ({
+const data = (points: Place[]): GeoJSON.FeatureCollection => ({
   type: 'FeatureCollection',
   features: points.map(({ lat, lng, ...properties }) => ({
     type: 'Feature',
@@ -22,9 +24,9 @@ const data = (points) => ({
     properties,
   })),
 })
-export function mergePoints(points) {
-  const found = new Map()
-  const alleys = new Map()
+export function mergePoints(points: Place[]) {
+  const found = new Map<string, Place>()
+  const alleys = new Map<string, Place[]>()
   const custom = points.filter((p) => p.custom)
   for (const p of points) {
     const key = brand(p.name) + coordinates(p)
@@ -61,8 +63,8 @@ export function mergePoints(points) {
   return [...found.values()]
 }
 
-const nearTile = (x, y) => tileXY(x, y, 14).map(Math.floor)
-function visibleTiles(map) {
+const nearTile = (x: number, y: number) => tileXY(x, y, 14).map(Math.floor)
+function visibleTiles(map: CityMap) {
   const b = map.getBounds()
   const [left, top] = nearTile(b.getWest(), b.getNorth())
   const [right, bottom] = nearTile(b.getEast(), b.getSouth())
@@ -74,15 +76,16 @@ function visibleTiles(map) {
       tiles.push({ x: i, y: j, key: i + '/' + j, offset: Math.abs(i - x) + Math.abs(j - y) })
   return tiles.sort((a, b) => a.offset - b.offset)
 }
-function relevant(names, p, greenSpaces) {
-  const name = p['name:ru'] || p.name
+function relevant(names: Set<string>, p: Record<string, unknown>, greenSpaces: boolean) {
+  const name = String(p['name:ru'] || p.name || '')
   if (name && (p.class === 'pharmacy' || p.subclass === 'pharmacy')) return true
   if (greenSpaces && name && (isPark(p) || isAlley(name))) return true
   const sport = isSport(p)
   return (name || sport) && matchBrand(names, { name: name || 'Спортивная площадка', sport })
 }
 
-export function alleyPoint(feature) {
+export function alleyPoint(feature: GeoJSON.Feature) {
+  if (!feature.properties || !('coordinates' in feature.geometry)) return null
   const name = feature.properties['name:ru'] || feature.properties.name
   if (!name || !isAlley(name)) return null
   const { type, coordinates } = feature.geometry
@@ -95,31 +98,35 @@ export function alleyPoint(feature) {
 
 // OpenFreeMap includes most named venues only at z14. Reuse the visible vector
 // tiles up close. From farther away request just the centre and adjacent tiles.
-export function priorities(map, { names, points, greenSpaces }, onReady) {
-  const cache = new Map()
-  const imports = new Map()
+export function priorities(
+  map: CityMap,
+  { names, points, greenSpaces }: FavoritesLayer,
+  onReady: (points: Place[]) => void,
+) {
+  const cache = new Map<string, Place[]>()
+  const imports = new Map<string, Place[]>()
   const controller = new AbortController()
-  let timer,
-    delay,
+  let timer: ReturnType<typeof setTimeout> | undefined,
+    delay: ReturnType<typeof setTimeout> | undefined,
     last = 0,
     inflight = false,
-    loaded = [],
-    signature = null,
-    excluded = null,
+    loaded: Place[] = [],
+    signature: string | null = null,
+    excluded: string | null = null,
     needsUpdate = true
-  let selected,
-    normal = businesses
-  function select(point) {
+  let selected: Place | null | undefined,
+    normal: ExpressionSpecification = businesses
+  function select(point?: Place | null) {
     selected = point
     const active = !!point?.icon
-    map.getSource('selection')?.setData(data(active ? [point] : []))
-    const keep = active
+    map.getSource<GeoJSONSource>('selection')?.setData(data(active ? [point] : []))
+    const keep: ExpressionSpecification | null = active
       ? ['>', ['distance', { type: 'Point', coordinates: [point.lng, point.lat] }], 1.2]
       : null
     map.setFilter('priority', keep)
-    map.setFilter('venues', active ? ['all', normal, keep] : normal)
+    map.setFilter('venues', keep ? ['all', normal, keep] : normal)
   }
-  function rank(p) {
+  function rank(p: Place) {
     if (p.custom) return 0
     if (p.sport) return 3
     if (p.preset !== 'pharmacy') return 1
@@ -139,7 +146,9 @@ export function priorities(map, { names, points, greenSpaces }, onReady) {
     if (signature === key) return
     signature = key
     onReady(relevantPoints)
-    map.getSource('priorities').setData(data(relevantPoints.map((p) => ({ ...p, priority: rank(p) }))))
+    map
+      .getSource<GeoJSONSource>('priorities')!
+      .setData(data(relevantPoints.map((p) => ({ ...p, priority: rank(p) }))))
     const alleys = [...new Set(relevantPoints.filter((p) => p.alley).map((p) => p.name))]
     map.setFilter(
       'street',
@@ -166,15 +175,15 @@ export function priorities(map, { names, points, greenSpaces }, onReady) {
   }
   async function loadTiles() {
     if (inflight || map.getZoom() < 11.4 || map.getZoom() >= 14) return
-    const template = map.getSource('city')?.tiles?.[0]
+    const template = map.getSource<VectorTileSource>('city')?.tiles?.[0]
     if (!template?.startsWith('https://tiles.openfreemap.org/')) return
     inflight = true
     const queue = visibleTiles(map).filter((t) => !cache.has(t.key))
     const worker = async () => {
       while (queue.length && !controller.signal.aborted && map.getZoom() >= 11.4 && map.getZoom() < 14) {
-        const { x, y, key } = queue.shift()
+        const { x, y, key } = queue.shift()!
         try {
-          const url = template.replace('{z}', '14').replace('{x}', x).replace('{y}', y)
+          const url = template.replace('{z}', '14').replace('{x}', String(x)).replace('{y}', String(y))
           const res = await tiles.read(url, controller.signal, 'low')
           const { poi: layer, transportation_name: roads } = new VectorTile(
             new Pbf(new Uint8Array(await res.arrayBuffer())),
@@ -189,11 +198,12 @@ export function priorities(map, { names, points, greenSpaces }, onReady) {
           if (greenSpaces)
             for (let i = 0; i < (roads?.length || 0); i++) {
               const f = roads.feature(i)
-              if (f.type !== 2 || !isAlley(f.properties['name:ru'] || f.properties.name || '')) continue
+              if (f.type !== 2 || !isAlley(String(f.properties['name:ru'] || f.properties.name || '')))
+                continue
               const point = alleyPoint(f.toGeoJSON(x, y, 14))
               if (point) found.push(point)
             }
-          if (cache.size >= 20) cache.delete(cache.keys().next().value)
+          if (cache.size >= 20) cache.delete(cache.keys().next().value!)
           cache.set(key, found)
           display()
         } catch {
@@ -249,7 +259,7 @@ export function priorities(map, { names, points, greenSpaces }, onReady) {
           const hits = results
             .filter((p) => p.preset === 'parcel' && brand(p.name) === brand(query))
             .map((p) => ({ ...p, icon: glyph(p) }))
-          if (imports.size >= 16) imports.delete(imports.keys().next().value)
+          if (imports.size >= 16) imports.delete(imports.keys().next().value!)
           imports.set(query + bbox, hits)
           display()
           pickups()

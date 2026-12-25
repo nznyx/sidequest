@@ -1,4 +1,4 @@
-import React from 'react'
+import type { Action, State, Task } from './types.ts'
 import {
   Heart,
   Trees,
@@ -16,7 +16,19 @@ import {
   MapPin,
 } from 'lucide-react'
 
-export const types = {
+export const types: Record<
+  string,
+  {
+    label: string
+    title: string
+    icon: typeof Heart
+    lead: number
+    together?: boolean
+    list?: boolean
+    ideas: Record<string, string>
+    tip: string
+  }
+> = {
   date: {
     label: 'Свидание',
     title: 'Устроить свидание',
@@ -127,7 +139,7 @@ export const types = {
     tip: 'Для кого, к какому поводу и на какую сумму?',
   },
 }
-export const slots = (data) => [
+export const slots = (data: State) => [
   { id: 'home', label: 'Дом', icon: Home },
   ...data.users.map((u) => ({
     id: 'work' + u.id,
@@ -135,24 +147,24 @@ export const slots = (data) => [
     icon: BriefcaseBusiness,
   })),
 ]
-export function missionIcon(m) {
+export function missionIcon(m: Task) {
   return m.inside && m.type === 'other' ? 'home' : m.type
 }
-export function TypeIcon({ type, size = 24 }) {
+export function TypeIcon({ type, size = 24 }: { type: string; size?: number }) {
   const Icon = types[type]?.icon || (type === 'home' ? Home : type === 'work' ? BriefcaseBusiness : MapPin)
   return <Icon size={size} strokeWidth={2.25} />
 }
 export function Art() {
   return <div className="art" aria-hidden="true" />
 }
-export function Close({ onClick, label = 'Закрыть' }) {
+export function Close({ onClick, label = 'Закрыть' }: { onClick: Action; label?: string }) {
   return (
     <button aria-label={label} type="button" className="round" onClick={onClick}>
       <X size={21} />
     </button>
   )
 }
-export function momentText(ms) {
+export function momentText(ms: number | null | undefined) {
   if (!ms) return 'Без срока'
   const d = new Date(ms),
     now = new Date(),
@@ -167,7 +179,7 @@ export function momentText(ms) {
   return day + ', ' + d.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })
 }
 
-export async function api(path, body) {
+export async function api<T = State>(path: string, body?: object): Promise<T> {
   const r = await fetch('/api/' + path, {
     method: body ? 'POST' : 'GET',
     headers: { 'X-Sidequest': '1', 'Content-Type': 'application/json' },
@@ -184,11 +196,11 @@ export async function api(path, body) {
 }
 
 // The existing cover sheet has two columns and four rows.
-export const coverIndex = (type) =>
+export const coverIndex = (type: string) =>
   ['date', 'walk', 'food', 'coffee', 'shopping', 'pharmacy', 'parcel', 'other'].indexOf(type)
 export function HeartMark({ value = 2, size = 24 }) {
   const width = value === 1 ? 35 : 46
-  const plus = (x, y) => <path d={`M${x - 3.5} ${y}h7M${x} ${y - 3.5}v7`} />
+  const plus = (x: number, y: number) => <path d={`M${x - 3.5} ${y}h7M${x} ${y - 3.5}v7`} />
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -209,7 +221,15 @@ export function HeartMark({ value = 2, size = 24 }) {
   )
 }
 
-export function Warmth({ value = 2, onChange, size = 22 }) {
+export function Warmth({
+  value = 2,
+  onChange,
+  size = 22,
+}: {
+  value?: number
+  size?: number
+  onChange?: (n: number) => void
+}) {
   const label = 'Сердечность ' + value + ' из 3'
   if (!onChange)
     return (

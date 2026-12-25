@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react'
+import type { Attachment, Mission } from './types.ts'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ImagePlus,
@@ -10,10 +11,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
-import { Close } from './shared.jsx'
+import { Close } from './shared.tsx'
 
 // Normalize camera photos and screenshots locally. Only the rendered pixels leave the device.
-async function prepare(file) {
+async function prepare(file: File) {
   if (!['image/jpeg', 'image/webp', 'image/png'].includes(file.type) || file.size > 20 * 1024 * 1024)
     throw Error('Выберите PNG, JPEG или WebP до 20 МБ.')
   const img = new Image()
@@ -22,7 +23,7 @@ async function prepare(file) {
     img.src = url
     await img.decode()
     const canvas = document.createElement('canvas')
-    const ctx = canvas.getContext('2d', { alpha: false })
+    const ctx = canvas.getContext('2d', { alpha: false })!
     let scale = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight))
     while (true) {
       canvas.width = Math.max(1, Math.round(scale * img.naturalWidth))
@@ -40,7 +41,23 @@ async function prepare(file) {
   }
 }
 
-export function Photo({ draft, mission, editable, onChange, busy, demo, onLoading }) {
+export function Photo({
+  draft,
+  mission,
+  editable,
+  onChange,
+  busy,
+  demo,
+  onLoading,
+}: {
+  draft?: string | null
+  mission?: Mission
+  editable?: boolean
+  onChange: (data: string | null) => void
+  busy: boolean
+  demo?: boolean
+  onLoading?: (loading: boolean) => void
+}) {
   const hasPhoto = mission ? mission.photo : draft
   const mounted = useRef(true)
   useEffect(() => {
@@ -49,9 +66,9 @@ export function Photo({ draft, mission, editable, onChange, busy, demo, onLoadin
       mounted.current = false
     }
   }, [])
-  const picker = useRef()
-  const dialog = useRef()
-  const viewport = useRef()
+  const picker = useRef<HTMLInputElement>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const viewport = useRef<HTMLDivElement>(null)
   const [zoom, setZoom] = useState(false)
   useEffect(() => {
     const el = viewport.current
@@ -59,17 +76,17 @@ export function Photo({ draft, mission, editable, onChange, busy, demo, onLoadin
     el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2
     el.scrollTop = (el.scrollHeight - el.clientHeight) / 2
   }, [zoom])
-  const [image, setImage] = useState(null)
+  const [image, setImage] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
     if (!image) return
-    dialog.current.showModal()
+    dialog.current!.showModal()
     return () => {
       if (image.startsWith('blob:')) URL.revokeObjectURL(image)
     }
   }, [image])
-  async function load(file) {
+  async function load(file?: File) {
     setError('')
     setLoading(true)
     onLoading?.(true)
@@ -79,7 +96,7 @@ export function Photo({ draft, mission, editable, onChange, busy, demo, onLoadin
         if (mounted.current) onChange(png)
       } else if (draft) setImage('data:image/png;base64,' + draft)
       else {
-        const res = await fetch('/api/photos/' + mission.id, {
+        const res = await fetch('/api/photos/' + mission!.id, {
           headers: { 'X-Sidequest': '1' },
           cache: 'no-store',
           signal: AbortSignal.timeout(15000),
@@ -89,7 +106,7 @@ export function Photo({ draft, mission, editable, onChange, busy, demo, onLoadin
         if (mounted.current) setImage(URL.createObjectURL(blob))
       }
     } catch (e) {
-      setError(e instanceof DOMException ? 'Не удалось открыть изображение.' : e.message)
+      setError(e instanceof DOMException ? 'Не удалось открыть изображение.' : (e as Error).message)
     } finally {
       setLoading(false)
       onLoading?.(false)
@@ -112,12 +129,12 @@ export function Photo({ draft, mission, editable, onChange, busy, demo, onLoadin
             hidden
             aria-label="Выбрать фото"
             onChange={(e) => {
-              const file = e.target.files[0]
+              const file = e.target.files![0]
               e.target.value = ''
               if (file) load(file)
             }}
           />
-          <button disabled={busy || loading} onClick={() => picker.current.click()}>
+          <button disabled={busy || loading} onClick={() => picker.current!.click()}>
             <ImagePlus size={18} />
             {hasPhoto ? 'Заменить' : 'Фото или штрихкод'}
           </button>
@@ -149,10 +166,10 @@ export function Photo({ draft, mission, editable, onChange, busy, demo, onLoadin
               setImage(null)
             }}
             onClick={(e) => {
-              if (e.target === dialog.current) dialog.current.close()
+              if (e.target === dialog.current) dialog.current!.close()
             }}
           >
-            <Close label="Закрыть фото" onClick={() => dialog.current.close()} />
+            <Close label="Закрыть фото" onClick={() => dialog.current!.close()} />
             <button type="button" className="imageZoom" onClick={() => setZoom(!zoom)}>
               {zoom ? (
                 <>
@@ -176,8 +193,18 @@ export function Photo({ draft, mission, editable, onChange, busy, demo, onLoadin
   )
 }
 
-export function Documents({ files = [], draft = false, editable, onChange, onLoading, busy }) {
-  const picker = useRef()
+export function Documents({
+  files = [],
+  draft,
+  editable,
+  onChange,
+  onLoading,
+  busy,
+}: { files?: Attachment[]; editable?: boolean; busy: boolean; onLoading?: (loading: boolean) => void } & (
+  | { draft: true; onChange: (files: Attachment[]) => void }
+  | { draft?: false; onChange: (patch: { add: Attachment } | { remove: number }) => void }
+)) {
+  const picker = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const mounted = useRef(true)
@@ -187,32 +214,32 @@ export function Documents({ files = [], draft = false, editable, onChange, onLoa
     },
     [],
   )
-  async function handle(action) {
+  async function handle(action: () => Promise<void>) {
     setError('')
     setLoading(true)
     onLoading?.(true)
     try {
       await action()
     } catch (e) {
-      setError(e.message || 'Не удалось открыть файл.')
+      setError((e as Error).message || 'Не удалось открыть файл.')
     } finally {
       setLoading(false)
       onLoading?.(false)
     }
   }
-  async function add(file) {
+  async function add(file: File) {
     if (file.size > 4194304 || !file.size || !/\.(pdf|docx|xlsx|txt)$/i.test(file.name))
       throw Error('Выберите PDF, DOCX, XLSX или TXT до 4 МБ.')
     const reader = new FileReader()
-    const value = await new Promise((resolve, reject) => {
-      reader.onload = () => resolve(reader.result.split(',')[1])
+    const value = await new Promise<string>((resolve, reject) => {
+      reader.onload = () => resolve(String(reader.result).split(',')[1])
       reader.onerror = () => reject(Error('Не удалось прочитать файл.'))
       reader.readAsDataURL(file)
     })
     const doc = { data: value, name: file.name, size: file.size }
-    if (mounted.current) onChange(draft ? [...files, doc] : { add: doc })
+    if (mounted.current) draft ? onChange([...files, doc]) : onChange({ add: doc })
   }
-  async function download(file) {
+  async function download(file: Attachment) {
     const res = await fetch('/api/documents/' + file.id, {
       headers: { 'X-Sidequest': '1' },
       cache: 'no-store',
@@ -242,7 +269,9 @@ export function Documents({ files = [], draft = false, editable, onChange, onLoa
               type="button"
               aria-label={'Удалить ' + f.name}
               disabled={loading || busy}
-              onClick={() => onChange(draft ? files.filter((_, k) => k !== i) : { remove: f.id })}
+              onClick={() =>
+                draft ? onChange(files.filter((_, k) => k !== i)) : onChange({ remove: f.id! })
+              }
             >
               <Trash2 size={17} />
             </button>
@@ -258,13 +287,13 @@ export function Documents({ files = [], draft = false, editable, onChange, onLoa
             aria-label="Выбрать документ"
             accept=".pdf,.txt,.docx,.xlsx"
             onChange={(e) => {
-              const file = e.target.files[0]
+              const file = e.target.files![0]
               e.target.value = ''
               if (file) handle(() => add(file))
             }}
           />
           <div className="photoActions">
-            <button type="button" disabled={busy || loading} onClick={() => picker.current.click()}>
+            <button type="button" disabled={busy || loading} onClick={() => picker.current!.click()}>
               <Paperclip size={18} />
               Прикрепить документ
             </button>

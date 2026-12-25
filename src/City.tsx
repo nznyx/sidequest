@@ -1,3 +1,42 @@
+import type {
+  Action,
+  Report,
+  Place,
+  FavoritesLayer,
+  Selection,
+  Mission,
+  Pin,
+  Plan,
+  Sky,
+  MapControls,
+  CityMap,
+} from './types.ts'
+type Coordinates = Pick<Place, 'lat' | 'lng'>
+type PickPin = (point: Pin | { place: Place; tasks?: never; slot?: never; type?: never }) => void
+interface CityProps {
+  control: React.RefObject<MapControls>
+  points: Pin[]
+  onPick: PickPin
+  report: Report
+  picking: boolean
+  mode: string
+  sky: Sky
+  onArea: (area: string) => void
+  onReady: (map: CityMap | null) => void
+  venue?: Place | null
+  favorites: FavoritesLayer
+  home?: Place
+  plan?: Plan | null
+  level?: number
+  setLevel: (level: number) => void
+  homeTasks: Mission[]
+  openMission: ((m: Mission) => void) | null
+  enterHome: (s?: Selection) => void
+  editing: boolean
+  selection: Selection | null
+  onLeave: Action
+  onHome: Action
+}
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -15,13 +54,13 @@ import {
 } from 'lucide-react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { clean, brand, coordinates, fromFeature, glyph, searchPlaces, searchTerm } from './places.js'
-import { addPOI } from './poi.js'
-import { cityTile, transformRequest, trackDetail, warmCity } from './tiles.js'
-import { globeTile } from './globe.js'
-import { illuminate, style } from './mapStyle.js'
-import { actionFor, dimensions } from '../server/plan.js'
-import { priorities } from './priorities.js'
+import { clean, brand, coordinates, fromFeature, glyph, searchPlaces, searchTerm } from './places.ts'
+import { addPOI } from './poi.ts'
+import { cityTile, transformRequest, trackDetail, warmCity } from './tiles.ts'
+import { globeTile } from './globe.ts'
+import { illuminate, style } from './mapStyle.ts'
+import { actionFor, dimensions } from '../server/plan.ts'
+import { priorities } from './priorities.ts'
 import {
   animateBuildings,
   cameraElevation,
@@ -31,30 +70,31 @@ import {
   projectPlan,
   showBuilding,
   interiorFeatures,
-} from './scenery.js'
-import { Atmosphere } from './Weather.jsx'
-import { FloorSwitch } from './Home.jsx'
-import { FloorMarker } from './Floor.jsx'
-import { floorTargets, showTarget } from './interior.js'
-import { floorProjection, homeZoom, pickInterior } from './MapHome.jsx'
-import { TypeIcon, missionIcon, Close, momentText } from './shared.jsx'
+} from './scenery.ts'
+import { Atmosphere } from './Weather.tsx'
+import { FloorSwitch } from './Home.tsx'
+import { FloorMarker } from './Floor.tsx'
+import { floorTargets, showTarget } from './interior.ts'
+import { floorProjection, homeZoom, pickInterior } from './MapHome.tsx'
+import { TypeIcon, missionIcon, Close, momentText } from './shared.tsx'
 
 maplibregl.addProtocol('sunlight', globeTile)
 maplibregl.addProtocol('citycache', cityTile)
 
-const spb = [30.324, 59.934]
-const coords = (p) => [p.lng, p.lat]
+const spb: [number, number] = [30.324, 59.934]
+const coords = (p: Coordinates): [number, number] => [p.lng, p.lat]
 const noPadding = { top: 0, bottom: 0, left: 0, right: 0 }
 const mobile = () => matchMedia('(max-width: 760px)').matches
-const sidebar = () => (mobile() ? 0 : document.querySelector('.dashboard > .panel')?.offsetWidth || 0)
+const sidebar = () =>
+  mobile() ? 0 : document.querySelector<HTMLElement>('.dashboard > .panel')?.offsetWidth || 0
 function homePadding() {
   if (mobile()) return { ...noPadding, bottom: 36 }
-  const panel = document.querySelector('.dashboard > .panel')
-  const tools = document.querySelector('.tools')
+  const panel = document.querySelector<HTMLElement>('.dashboard > .panel')
+  const tools = document.querySelector<HTMLElement>('.tools')
   return {
     ...noPadding,
     left: panel ? panel.offsetLeft + panel.offsetWidth : 0,
-    right: tools ? tools.parentElement.clientWidth - tools.offsetLeft : 0,
+    right: tools ? tools.parentElement!.clientWidth - tools.offsetLeft : 0,
   }
 }
 function padding() {
@@ -66,7 +106,7 @@ function padding() {
     bottom: 100,
   }
 }
-function focus(map, place, zoom, animate = true) {
+function focus(map: CityMap, place: Coordinates, zoom: number, animate = true) {
   // The mobile sheet changes the map height as soon as the editor closes.
   map.resize()
   if (zoom >= 14) warmCity(map, coords(place))
@@ -79,7 +119,7 @@ function focus(map, place, zoom, animate = true) {
     duration: animate ? 520 : 0,
   })
 }
-function frame(map, points, animate, maxZoom = 16) {
+function frame(map: CityMap, points: Place[], animate: boolean, maxZoom = 16) {
   map.resize()
   if (points.length <= 1)
     return focus(map, points[0] || { lng: spb[0], lat: spb[1] }, points.length ? 15.8 : 14.6, animate)
@@ -100,9 +140,9 @@ function frame(map, points, animate, maxZoom = 16) {
 
 // Keep distinct, tightly packed addresses accessible when zoomed out. Missions
 // at the same address are already grouped, and always share one actual pin.
-function nearbyPins(map, points) {
+function nearbyPins(map: CityMap | null, points: Pin[]): Pin[] {
   if (!map || map.getZoom() >= 21 || points.length < 2) return points
-  const groups = []
+  const groups: { x: number; y: number; points: Pin[] }[] = []
   const gap = mobile() ? 43 : 50
   for (const point of points) {
     const { x, y } = map.project(coords(point.place))
@@ -114,20 +154,20 @@ function nearbyPins(map, points) {
     if (points.length === 1) return points[0]
     const places = points.map((p) => p.place)
     const missionCount = points.reduce((sum, p) => sum + (p.tasks?.length ?? 0), 0)
-    const mean = (key) => places.reduce((sum, p) => sum + p[key], 0) / places.length
+    const mean = (key: 'lat' | 'lng') => places.reduce((sum, p) => sum + p[key], 0) / places.length
     return {
       key: 'near-' + points[0].key,
       type: 'nearby',
       label: missionCount ? 'Приблизить места · Активных миссий: ' + missionCount : 'Приблизить места',
       missionCount,
       places,
-      place: { lat: mean('lat'), lng: mean('lng') },
+      place: { name: '', lat: mean('lat'), lng: mean('lng') },
     }
   })
 }
 
-function usePreviews(map, points, enabled) {
-  const [visible, setVisible] = useState([])
+function usePreviews(map: CityMap | null, points: Pin[], enabled: boolean) {
+  const [visible, setVisible] = useState<string[]>([])
   const key = points
     .map((p) => [p.key, p.place.lng, p.place.lat, p.tasks?.[0]?.id, p.tasks?.length].join('/'))
     .join(',')
@@ -137,7 +177,7 @@ function usePreviews(map, points, enabled) {
       return
     }
     const clear = () => setVisible([])
-    function update() {
+    const update = () => {
       if (map.getZoom() < 14.5) return clear()
       const canvas = map.getContainer()
       const positions = points.map((p) => map.project(coords(p.place)))
@@ -146,7 +186,7 @@ function usePreviews(map, points, enabled) {
         const r = el.getBoundingClientRect()
         blocked.push([r.left - 7, r.top - 7, r.right + 7, r.bottom + 7])
       }
-      const show = []
+      const show: string[] = []
       points.forEach((p, i) => {
         // A single mission at home gets the same preview as a street mission.
         // With several, the house already has a label and a count.
@@ -179,7 +219,19 @@ function usePreviews(map, points, enabled) {
   return visible
 }
 
-function Marker({ map, point, onPick, active, preview }) {
+function Marker({
+  map,
+  point,
+  onPick,
+  active,
+  preview,
+}: {
+  map: CityMap
+  point: Pin
+  onPick: PickPin
+  active: boolean
+  preview: boolean
+}) {
   const [el] = useState(() => document.createElement('div'))
   const { place, type, label, tasks = [] } = point
   const anchor = point.places ? 'center' : 'bottom'
@@ -192,7 +244,9 @@ function Marker({ map, point, onPick, active, preview }) {
     const marker = new maplibregl.Marker({ element: el, anchor, subpixelPositioning: true })
       .setLngLat(coords(place))
       .addTo(map)
-    return () => marker.remove()
+    return () => {
+      marker.remove()
+    }
   }, [map, el, anchor, place.lat, place.lng])
   return createPortal(
     <button
@@ -229,20 +283,34 @@ function Marker({ map, point, onPick, active, preview }) {
   )
 }
 
-function IndoorMarkers({ map, home, plan, level, selection, missions, enterHome, openMission }) {
-  const panel = useRef()
+function IndoorMarkers({
+  map,
+  home,
+  plan,
+  level,
+  selection,
+  missions,
+  enterHome,
+  openMission,
+}: Pick<CityProps, 'level' | 'enterHome' | 'openMission' | 'selection'> & {
+  map: CityMap
+  home: Place
+  plan: Plan
+  missions: Mission[]
+}) {
+  const panel = useRef<HTMLDivElement>(null)
   const { floor } = floorPlacement(plan, level)
   const targets = floorTargets(floor, plan.floorHeight, missions, selection, !!selection?.object)
   useLayoutEffect(() => {
-    let fullFloor
+    let fullFloor: number
     function place() {
       const { width, height } = map.transform
       const { project } = floorProjection(map, home, plan, level)
       const zoom = map.getZoom()
       const scale = zoom >= map.getMaxZoom() ? Infinity : 2 ** (zoom - fullFloor)
-      const used = []
+      const used: number[][] = []
       for (let i = targets.length - 1; i >= 0; i--) {
-        const node = panel.current.children[i]
+        const node = panel.current!.children[i] as HTMLElement
         if (!showTarget(targets[i], scale, selection?.room)) {
           node.style.visibility = 'hidden'
           continue
@@ -251,7 +319,7 @@ function IndoorMarkers({ map, home, plan, level, selection, missions, enterHome,
         const radius = targets[i].tasks.length ? 19 : 14
         // Nudge neighbouring badges apart by at most half an icon. At a
         // distant zoom keep only the higher-priority one rather than stack them.
-        const overlaps = ([u, v, r]) => Math.hypot(x - u, y - v) < radius + r - 0.1
+        const overlaps = ([u, v, r]: number[]) => Math.hypot(x - u, y - v) < radius + r - 0.1
         const other = used.find(overlaps)
         if (other) {
           const [u, v, r] = other
@@ -294,7 +362,7 @@ function IndoorMarkers({ map, home, plan, level, selection, missions, enterHome,
           <svg width="40" height="40" viewBox="-24 -24 48 48" aria-hidden="true">
             <FloorMarker
               kind={kind}
-              category={tasks.length === 1 ? missionIcon(tasks[0]) : null}
+              category={tasks.length === 1 ? missionIcon(tasks[0]) : undefined}
               selected={selected}
               count={tasks.length}
               size={tasks.length ? 23 : 21}
@@ -329,14 +397,14 @@ export function City({
   selection,
   onLeave,
   onHome,
-}) {
+}: CityProps) {
   const [cutaway, setCutaway] = useState(false)
   const [{ zoom }, setView] = useState({ zoom: 15 })
   const world = zoom < 5
-  const scene = useRef({})
-  const focusHome = (m) => {
+
+  const focusHome = (m: CityMap | null) => {
     const { home, plan, level, center } = scene.current
-    if (!m || !center) return
+    if (!m || !center || !home || !plan) return
     const { floor } = floorPlacement(plan, level)
     m.resize()
     const padding = homePadding()
@@ -345,17 +413,19 @@ export function City({
     warmCity(m, center.toArray())
     m.easeTo({ center, zoom, pitch: near ? m.getPitch() : 36, padding, duration: near ? 360 : 850 })
   }
-  const container = useRef()
-  const [map, setMap] = useState(null)
+  const container = useRef<HTMLDivElement>(null)
+  const [map, setMap] = useState<CityMap | null>(null)
   const shown =
-    zoom < 8 ? [] : points.map((p) => (cutaway && p.slot === 'home' ? p.street : p)).filter(Boolean)
+    zoom < 8 ? [] : points.map((p) => (cutaway && p.slot === 'home' ? p.street : p)).filter((p) => !!p)
   const visiblePoints = mode === 'list' ? nearbyPins(map, shown) : shown
   const previews = usePreviews(map, visiblePoints, mode === 'list' && !cutaway)
   const center = home && plan && maplibregl.LngLat.convert(projectPlan(home, plan)())
-  const elevation = center ? floorPlacement(plan, level).elevation : 0
+  const elevation = center && plan ? floorPlacement(plan, level).elevation : 0
   const { width, height } = dimensions(plan?.floors.flatMap((f) => f.rooms) || [])
   const radius = Math.hypot(width, height) / 2
-  scene.current = { home, plan, level, center, elevation, radius, enterHome, cutaway, editing, mode, onLeave }
+  const view = { home, plan, level, center, elevation, radius, enterHome, cutaway, editing, mode, onLeave }
+  const scene = useRef(view)
+  scene.current = view
   const handler = useRef(onPick)
   handler.current = onPick
   const [tilted, setTilted] = useState(true)
@@ -363,12 +433,12 @@ export function City({
   const [waiting, setWaiting] = useState(true)
   const [attempt, setAttempt] = useState(0)
   const [locating, setLocating] = useState(false)
-  const location = useRef(null)
+  const location = useRef<maplibregl.Marker | null>(null)
   useEffect(() => {
-    let m
+    let m: CityMap
     try {
       m = new maplibregl.Map({
-        container: container.current,
+        container: container.current!,
         style,
         transformRequest,
         cancelPendingTileRequestsWhileZooming: false,
@@ -402,15 +472,15 @@ export function City({
     const stopBuildings = animateBuildings(m)
     // Keep mouseup on the map even if a badge moves under a rotating pointer.
     const canvas = m.getCanvas()
-    const capture = (e) => {
+    const capture = (e: PointerEvent) => {
       if (e.pointerType === 'mouse') canvas.setPointerCapture(e.pointerId)
     }
     canvas.addEventListener('pointerdown', capture)
     const observer = new ResizeObserver(() => m.resize())
-    observer.observe(container.current)
+    observer.observe(container.current!)
     m.on('error', (e) => {
       console.warn('Карта:', e.error?.message)
-      if (e.sourceId === 'city' && !m.isSourceLoaded('city')) setFailed(true)
+      if ('sourceId' in e && e.sourceId === 'city' && !m.isSourceLoaded('city')) setFailed(true)
     })
     m.on('sourcedata', (e) => {
       if (e.sourceId === 'city' && e.tile && e.tile.state === 'loaded') {
@@ -439,7 +509,7 @@ export function City({
       // position when tapping a custom venue, including at a distant zoom.
       if (place?.custom)
         place =
-          control.current.nearbyPoints?.find((p) => p.id === place.id && p.scope === place.scope) || place
+          control.current.nearbyPoints?.find((p) => p.id === place!.id && p.scope === place!.scope) || place
       handler.current({ place: place || { lng, lat, preset: 'other', name: 'Точка на карте' } })
     })
     let inside = false
@@ -479,21 +549,21 @@ export function City({
     const all = (animate = true) =>
       frame(
         m,
-        control.current.points.filter((p) => p.tasks?.length || p.slot).map((p) => p.place),
+        (control.current.points || []).filter((p) => p.tasks?.length || p.slot).map((p) => p.place),
         animate,
       )
     Object.assign(control.current, {
       all,
-      go: (p, zoom = 16) => focus(m, p, zoom),
+      go: (p: Place, zoom = 16) => focus(m, p, zoom),
       center: () => m.getCenter(),
       home: () => focusHome(m),
       refreshHome: updateCutaway,
-      nearby: (q) => {
+      nearby: (q: string) => {
         if (!m.getSource('city')) return []
-        const found = new Map()
+        const found = new Map<string, Place & { d: number }>()
         const term = clean(searchTerm(q))
         if (!term) return []
-        function collect(p) {
+        function collect(p: Place | null) {
           if (!p) return
           const byCategory = term === 'аптека' && p.preset === 'pharmacy'
           if (
@@ -502,7 +572,7 @@ export function City({
             brand(p.name) !== brand(q)
           )
             return
-          const d = m.getCenter().distanceTo(p)
+          const d = m.getCenter().distanceTo(maplibregl.LngLat.convert(coords(p)))
           const key = coordinates(p) + p.name
           if (!found.has(key))
             found.set(key, {
@@ -548,7 +618,7 @@ export function City({
   }, [attempt])
   useEffect(() => {
     if (!map) return
-    let stop, stopLighting
+    let stop: Action | undefined, stopLighting: Action | undefined
     const update = () => {
       stopLighting = illuminate(map, sky, cutaway)
       stop = localLighting(map, sky)
@@ -574,11 +644,13 @@ export function City({
     const select = () => control.current.selectVenue?.(venue)
     if (map.getSource('selection')) select()
     else map.once('style.load', select)
-    return () => map.off('style.load', select)
+    return () => {
+      map.off('style.load', select)
+    }
   }, [map, favorites, venue?.lng, venue?.lat, venue?.icon])
   useEffect(() => {
     if (!map) return
-    let stop
+    let stop: Action | undefined
     const update = () => {
       stop = showBuilding(map, home, plan, level)
     }
@@ -593,13 +665,13 @@ export function City({
     if (!map) return
     const update = () => {
       map
-        .getSource('interior')
+        .getSource<maplibregl.GeoJSONSource>('interior')!
         .setData(
           home && plan
             ? interiorFeatures(home, plan, level, editing)
             : { type: 'FeatureCollection', features: [] },
         )
-      control.current.refreshHome()
+      control.current.refreshHome?.()
       // A manual floor switch can happen while the camera is stationary.
       if (!map.isMoving() && map.getZoom() > 16.8) {
         const height = center
@@ -608,21 +680,24 @@ export function City({
         if (Math.abs(height - map.getCenterElevation()) > 0.001) map.setCenterElevation(height)
       }
     }
-    if (map.getSource('interior')) update()
+    if (map.getSource<maplibregl.GeoJSONSource>('interior')!) update()
     else map.once('style.load', update)
-    return () => map.off('style.load', update)
+    return () => {
+      map.off('style.load', update)
+    }
   }, [map, home?.lng, home?.lat, plan, level, editing])
   control.current.points = points
   const step = cutaway ? Math.log2(1.6) : 1
   function locate() {
+    if (!map) return
     setLocating(true)
-    function success({ latitude: lat, longitude: lng }) {
+    function success({ latitude: lat, longitude: lng }: { latitude: number; longitude: number }) {
       setLocating(false)
       location.current?.remove()
       const el = document.createElement('div')
       el.className = 'position'
-      location.current = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map)
-      focus(map, { lat, lng }, 16)
+      location.current = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map!)
+      focus(map!, { lat, lng }, 16)
       if (picking) onPick({ place: { lng, lat, name: 'Моё местоположение' } })
     }
     function failure() {
@@ -630,7 +705,7 @@ export function City({
       report('Не удалось определить место. Проверьте доступ к геолокации.')
     }
     const manager = window.Telegram?.WebApp?.LocationManager
-    if (manager && window.Telegram.WebApp.isVersionAtLeast('8.0'))
+    if (manager && window.Telegram!.WebApp.isVersionAtLeast('8.0'))
       manager.init(() => manager.getLocation((p) => (p ? success(p) : failure())))
     else if (navigator.geolocation)
       navigator.geolocation.getCurrentPosition((p) => success(p.coords), failure, { timeout: 10000 })
@@ -703,7 +778,7 @@ export function City({
                 onClick={() => {
                   if (world) {
                     map.setPitch(36)
-                    control.current.all()
+                    control.current.all?.()
                   } else {
                     const span = Math.min(
                       map.getContainer().clientWidth - sidebar(),
@@ -741,7 +816,7 @@ export function City({
                 <Minus />
               </button>
             </div>
-            <button aria-label="Все миссии на карте" onClick={() => control.current.all()}>
+            <button aria-label="Все миссии на карте" onClick={() => control.current.all?.()}>
               <Scan />
             </button>
             <button aria-label="Моё местоположение" disabled={locating} onClick={locate}>
@@ -754,26 +829,32 @@ export function City({
   )
 }
 
-export function SearchBox({ control, onPlace }) {
+export function SearchBox({
+  control,
+  onPlace,
+}: {
+  control: React.RefObject<MapControls>
+  onPlace: (p: Place) => void
+}) {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
-  const [results, setResults] = useState([])
+  const [results, setResults] = useState<Place[]>([])
   const [hint, setHint] = useState('')
-  const input = useRef()
-  const abort = useRef(null)
+  const input = useRef<HTMLInputElement>(null)
+  const abort = useRef<AbortController | null>(null)
   function close() {
     abort.current?.abort()
     setQ('')
     setOpen(false)
     setResults([])
     setHint('')
-    input.current.blur()
+    input.current!.blur()
   }
-  async function search(e, term = q) {
+  async function search(e: React.SyntheticEvent, term = q) {
     e.preventDefault()
     if (!term.trim()) return
     setQ(term)
-    input.current.blur()
+    input.current!.blur()
     abort.current?.abort()
     const controller = new AbortController()
     abort.current = controller

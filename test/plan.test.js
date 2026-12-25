@@ -8,10 +8,10 @@ import { openDB } from './legacy/db.js'
 import { seed } from './legacy/demo.js'
 import { restoreGeometry, updateGeometry } from './legacy/geometry-file.js'
 import { layout, saveLayout } from './legacy/settings.js'
-import { furniture, normalizePlan } from '../server/plan.js'
-import { fitsRoom, openings, roomCenter, side } from '../server/geometry.js'
-import { floorParts, pickPart } from '../src/interior.js'
-import { modelHeight } from '../src/furniture.js'
+import { furniture, normalizePlan } from '../server/plan.ts'
+import { fitsRoom, openings, roomCenter, side } from '../server/geometry.ts'
+import { floorParts, pickPart } from '../src/interior.ts'
+import { modelHeight } from '../src/furniture.ts'
 
 function sample() {
   const passage = { type: 'passage', edge: 1, offset: 1, width: 1 }

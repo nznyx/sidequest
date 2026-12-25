@@ -1,4 +1,5 @@
-import { furniture } from '../server/plan.js'
+import type { Furniture, Room, Part } from './types.ts'
+import { furniture } from '../server/plan.ts'
 
 // Five neutral tones keep the silhouettes legible on a small floor plan.
 const white = '#f6f7f8'
@@ -8,7 +9,7 @@ const steel = '#747982'
 const ink = '#373b43'
 const decor = new Set(['rug', 'plant', 'tree', 'lamp', 'boxes', 'radiator', 'rail'])
 
-export const isDecor = (object) => decor.has(object.type)
+export const isDecor = (object: Furniture) => decor.has(object.type)
 
 const circle = Array.from({ length: 16 }, (_, i) => [
   0.5 + 0.5 * Math.cos((i * Math.PI) / 8),
@@ -32,7 +33,7 @@ const soft = [
 ]
 
 // Keep tall furniture below the cut plane. A stacked object starts at z metres.
-export const modelHeight = (obj, storey) =>
+export const modelHeight = (obj: Furniture, storey: number) =>
   Math.min(
     furniture[obj.type][3],
     1.16,
@@ -40,22 +41,31 @@ export const modelHeight = (obj, storey) =>
   )
 
 // Local unit box, facing the positive Y axis. Every solid belongs to one target.
-export function model(obj, room, storey, slab, parts) {
+export function model(obj: Furniture, room: Room, storey: number, slab: number, parts: Part[]) {
   const scale = modelHeight(obj, storey)
   const base = slab + (obj.z || 0)
   const { type, rotation } = obj
-  function point(u, v) {
+  function point(u: number, v: number) {
     if (rotation === 90) [u, v] = [1 - v, u]
     if (rotation === 180) [u, v] = [1 - u, 1 - v]
     if (rotation === 270) [u, v] = [v, 1 - u]
     return [room.x + obj.x + u * obj.w, room.y + obj.y + v * obj.h]
   }
-  function block(x, y, w, d, lo, hi, color, shape = square) {
+  function block(
+    x: number,
+    y: number,
+    w: number,
+    d: number,
+    lo: number,
+    hi: number,
+    color: string,
+    shape = square,
+  ) {
     const ring = shape.map(([u, v]) => point(x + u * w, y + v * d))
     parts.push({ room, object: obj, ring, base: base + lo * scale, top: base + hi * scale, color })
   }
-  const body = (tone = light, top = 1, shape) => block(0, 0, 1, 1, 0, top, tone, shape)
-  const legs = (top) => {
+  const body = (tone = light, top = 1, shape?: number[][]) => block(0, 0, 1, 1, 0, top, tone, shape)
+  const legs = (top: number) => {
     for (const x of [0.06, 0.87]) for (const y of [0.08, 0.83]) block(x, y, 0.07, 0.09, 0, top, mid)
   }
   switch (type) {

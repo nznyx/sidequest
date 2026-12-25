@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createMission, transaction } from './missions.js'
-import { categories, check } from '../../server/validation.js'
+import { categories, check } from '../../server/validation.ts'
 
 const modern = '2026-07-28'
 const legacy = ['2025-11-25', '2025-06-18', '2025-03-26']

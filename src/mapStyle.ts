@@ -1,20 +1,41 @@
-import { globeLight, globeURL, sunVector } from './globe.js'
-import { venueIcons } from './places.js'
+import type { Sky, CityMap } from './types.ts'
+import type {
+  StyleSpecification,
+  LightSpecification,
+  RasterTileSource,
+  ExpressionSpecification,
+} from 'maplibre-gl'
+import { globeLight, globeURL, sunVector } from './globe.ts'
+import { venueIcons } from './places.ts'
 const name = ['coalesce', ['get', 'name:ru'], ['get', 'name']]
-const isClass = (...classes) => ['in', ['get', 'class'], ['literal', classes]]
-const scale = (...stops) => ['interpolate', ['linear'], ['zoom'], ...stops]
-const layer = (id, source, type, paint, minzoom = 0, filter, layout) => ({
+const isClass = (...classes: string[]): ExpressionSpecification => [
+  'in',
+  ['get', 'class'],
+  ['literal', classes],
+]
+const scale = (...stops: unknown[]): ExpressionSpecification =>
+  ['interpolate', ['linear'], ['zoom'], ...stops] as ExpressionSpecification
+const layer = <P extends object>(
+  id: string,
+  source: string,
+  type: string,
+  paint: P,
+  minzoom = 0,
+  filter?: unknown,
+  layout?: object,
+) => ({
   id,
   source: 'city',
   'source-layer': source,
   type,
   paint,
   minzoom,
-  ...(filter && { filter }),
+  ...(!!filter && { filter }),
   ...(layout && { layout }),
 })
-const fill = (id, source, color, filter) => layer(id, source, 'fill', { 'fill-color': color }, 0, filter)
-const line = (id, filter, color, widths, minzoom) =>
+const fill = (id: string, source: string, color: string, filter?: unknown) =>
+  layer(id, source, 'fill', { 'fill-color': color }, 0, filter)
+const line = (id: string, filter: unknown, color: string, widths: number[], minzoom?: number) =>
   layer(
     id,
     'transportation',
@@ -27,7 +48,15 @@ const line = (id, filter, color, widths, minzoom) =>
     filter,
     { 'line-cap': 'round', 'line-join': 'round' },
   )
-const label = (id, source, size, color, minzoom, filter, extra) =>
+const label = (
+  id: string,
+  source: string,
+  size: unknown,
+  color: string,
+  minzoom: number,
+  filter?: unknown,
+  extra?: object,
+) =>
   layer(
     id,
     source,
@@ -42,7 +71,7 @@ const label = (id, source, size, color, minzoom, filter, extra) =>
     { 'text-font': ['Noto Sans Regular'], 'text-field': name, 'text-size': size, ...extra },
   )
 
-const towerColors = (low, mid, tall) => [
+const towerColors = (low: string, mid: string, tall: string) => [
   'interpolate',
   ['linear'],
   ['coalesce', ['get', 'render_height'], 6],
@@ -53,13 +82,13 @@ const towerColors = (low, mid, tall) => [
   65,
   tall,
 ]
-export const streetFilter = [
+export const streetFilter: ExpressionSpecification = [
   'all',
   ['has', 'name'],
   ['!', isClass('path', 'service', 'track', 'rail', 'transit')],
 ]
 const main = isClass('motorway', 'trunk', 'primary', 'secondary', 'tertiary')
-export const businesses = [
+export const businesses: ExpressionSpecification = [
   'all',
   ['==', ['geometry-type'], 'Point'],
   ['any', ['has', 'name'], ['has', 'name:ru']],
@@ -105,7 +134,7 @@ const fade = scale(11, 0, 12.4, 1)
 // apartment fades away, continuously in either direction of the zoom gesture.
 // z13 contains outlines only. By z14 the detailed tiles can supply real heights.
 // Scale raised bases with the roof so bridges and overhangs rise from ground too.
-function rise(property) {
+function rise(property: string) {
   const height = ['*', ['number', ['get', property], 0], ['number', ['feature-state', 'rise'], 1]]
   return scale(14, 0, 15, ['*', 0.55, height], 16, height)
 }
@@ -403,10 +432,10 @@ export const style = {
     },
     label('number', 'housenumber', 11, '#dbd6fb', 17, null, { 'text-field': ['get', 'housenumber'] }),
   ],
-}
+} as StyleSpecification
 
 // Keep sources, downloaded tiles and icon placement intact when the light changes.
-const palettes = {
+const palettes: Record<string, Record<string, unknown> & { light: LightSpecification }> = {
   sunrise: {
     base: '#f3d9d3',
     yards: '#efc8bf',
@@ -521,11 +550,16 @@ const palettes = {
     light: { anchor: 'viewport', color: '#c1d9ff', intensity: 0.47, position: [1.4, 210, 60] },
   },
 }
-const priorityColor = (normal, green) => ['case', ['==', ['get', 'icon'], 'park'], green, normal]
-export function illuminate(map, { theme, overcast, altitude, azimuth, date }, indoors = false) {
+const priorityColor = (normal: unknown, green: string) => [
+  'case',
+  ['==', ['get', 'icon'], 'park'],
+  green,
+  normal,
+]
+export function illuminate(map: CityMap, { theme, overcast, altitude, azimuth, date }: Sky, indoors = false) {
   const colors = palettes[theme]
   for (const { id, paint } of style.layers) {
-    for (const [property, original] of Object.entries(paint)) {
+    for (const [property, original] of Object.entries(paint || {})) {
       if (!property.endsWith('color')) continue
       let value = original
       if (colors) {
@@ -539,14 +573,14 @@ export function illuminate(map, { theme, overcast, altitude, azimuth, date }, in
       map.setPaintProperty(id, property, value)
     }
   }
-  const light = colors?.light || style.light
+  const light = colors?.light || style.light!
   const sunny = altitude > 0 && ['sunrise', 'day', 'sunset'].includes(theme)
   const position = sunny
     ? [1.4, ((azimuth * 180) / Math.PI + 180) % 360, Math.min(83, 90 - (altitude * 180) / Math.PI)]
     : light.position
   const sourceURL = globeURL(date)
   for (const id of ['overview', 'lights']) {
-    const source = map.getSource(id)
+    const source = map.getSource<RasterTileSource>(id)!
     if (source.tiles?.[0] !== sourceURL) source.setTiles([sourceURL])
   }
   const orbit = globeLight(sunVector(date))
@@ -554,12 +588,12 @@ export function illuminate(map, { theme, overcast, altitude, azimuth, date }, in
     ? { anchor: 'viewport', position: [1.4, 215, 42], color: '#eef3ff', intensity: 0.32 }
     : { ...light, anchor: 'map', position, ...(overcast && { intensity: 0.22, color: '#d9e7ff' }) }
   // Switch while both the globe atmosphere and the city buildings are invisible.
-  let globe
+  let globe: boolean | undefined
   function updateLight() {
     const far = map.getZoom() < 8
     if (far === globe) return
     globe = far
-    map.setLight(far ? { anchor: 'map', position: orbit } : local)
+    map.setLight((far ? { anchor: 'map', position: orbit } : local) as LightSpecification)
   }
   updateLight()
   map.on('zoom', updateLight)
@@ -571,7 +605,7 @@ export function illuminate(map, { theme, overcast, altitude, azimuth, date }, in
     'horizon-color': lit ? '#535883' : theme === 'day' ? '#d8effa' : '#ffc698',
     'fog-color': lit ? '#282543' : theme === 'day' ? '#d7eaf1' : '#ecada5',
     'horizon-fog-blend': 0.4,
-    'atmosphere-blend': scale(0, 0.72, 5, 0),
+    'atmosphere-blend': scale(0, 0.72, 5, 0) as ExpressionSpecification,
   })
   return () => map.off('zoom', updateLight)
 }

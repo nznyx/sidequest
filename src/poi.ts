@@ -1,7 +1,8 @@
-import { placeColors } from '../server/validation.js'
+import type { CityMap } from './types.ts'
+import { placeColors } from '../server/validation.ts'
 // Small, high-contrast symbols. The label and its icon share MapLibre's collision handling.
 const parcel = 'M5 8l7-4 7 4v8l-7 4-7-4z M5 8l7 4 7-4 M12 12v8 M8 6l7 4'
-const icons = {
+const icons: Record<string, [string, string, string?]> = {
   parcel: ['#ffb360', parcel],
   ozon: ['#ffffff', parcel, placeColors.blue[1]],
   wb: ['#ffffff', parcel, placeColors.pink[1]],
@@ -15,7 +16,7 @@ const icons = {
   store: ['#90c9f9', 'M6 9h12l1 10H5z M9 9V8a3 3 0 0 1 6 0v1'],
 }
 
-export function symbolStyle(id) {
+export function symbolStyle(id: string) {
   const [icon, variant] = id.split(':')
   const [stroke, path, background = '#24213b'] = icons[icon]
   return {
@@ -25,13 +26,13 @@ export function symbolStyle(id) {
   }
 }
 
-export function addPOI(map) {
+export function addPOI(map: CityMap) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 48
-  const c = canvas.getContext('2d', { willReadFrequently: true })
+  const c = canvas.getContext('2d', { willReadFrequently: true })!
   c.scale(2, 2)
   c.lineCap = c.lineJoin = 'round'
-  function draw(id) {
+  function draw(id: string) {
     const { path, stroke, background } = symbolStyle(id)
     c.clearRect(0, 0, 24, 24)
     c.fillStyle = background

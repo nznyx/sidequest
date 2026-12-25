@@ -1,8 +1,8 @@
 import { crc32 } from 'node:zlib'
 
-import { check, place, string, categories } from '../../server/validation.js'
+import { check, place, string, categories } from '../../server/validation.ts'
 import { indoorTarget, notifications } from './settings.js'
-export { check, place } from '../../server/validation.js'
+export { check, place } from '../../server/validation.ts'
 
 function missionFields(db, author, body, now, bot, previous) {
   const { assignee, type, due = null, items = [] } = body

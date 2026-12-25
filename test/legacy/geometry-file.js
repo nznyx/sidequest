@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 import { layout, saveLayout } from './settings.js'
-import { check } from '../../server/validation.js'
+import { check } from '../../server/validation.ts'
 
 function read(file) {
   try {

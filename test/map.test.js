@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { daylight } from '../src/daylight.js'
-import { preset, searchTerm } from '../src/places.js'
+import { daylight } from '../src/daylight.ts'
+import { preset, searchTerm } from '../src/places.ts'
 
 test('Daylight follows the viewed location and switches to local time offline', () => {
   const time = Date.UTC(2026, 1, 1) / 1000
@@ -35,10 +35,10 @@ test('Use the same mission preset for tile and Photon kinds, excluding Ozon ATMs
   assert.equal(preset('cafe'), 'coffee')
 })
 
-import { lighting, weatherType } from '../src/daylight.js'
-import { brand, matchBrand, mergeFavorites, fromFeature } from '../src/places.js'
-import { symbolStyle } from '../src/poi.js'
-import { alleyPoint, mergePoints, priorities } from '../src/priorities.js'
+import { lighting, weatherType } from '../src/daylight.ts'
+import { brand, matchBrand, mergeFavorites, fromFeature } from '../src/places.ts'
+import { symbolStyle } from '../src/poi.ts'
+import { alleyPoint, mergePoints, priorities } from '../src/priorities.ts'
 import {
   projectPlan,
   interiorFeatures,
@@ -46,12 +46,12 @@ import {
   cameraElevation,
   insideFloor,
   animateBuildings,
-} from '../src/scenery.js'
-import { floorParts, floorTargets, planCamera, showTarget } from '../src/interior.js'
-import { actionFor, normalizePlan } from '../server/plan.js'
-import { globeLight, nightFraction, sunVector, tileSunlight } from '../src/globe.js'
-import { TileCache, tiles, transformRequest, cityTile, tileLevel, warmCity } from '../src/tiles.js'
-import { style } from '../src/mapStyle.js'
+} from '../src/scenery.ts'
+import { floorParts, floorTargets, planCamera, showTarget } from '../src/interior.ts'
+import { actionFor, normalizePlan } from '../server/plan.ts'
+import { globeLight, nightFraction, sunVector, tileSunlight } from '../src/globe.ts'
+import { TileCache, tiles, transformRequest, cityTile, tileLevel, warmCity } from '../src/tiles.ts'
+import { style } from '../src/mapStyle.ts'
 import example from '../server/example.json' with { type: 'json' }
 
 test('The tile LRU counts bytes, refreshes hits and does not evict for oversized tiles', async (t) => {

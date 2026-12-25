@@ -1,14 +1,20 @@
-export function check(condition, message = 'Проверьте данные миссии.', status = 400) {
+import type { Place } from '../src/types.ts'
+export function check(
+  condition: unknown,
+  message = 'Проверьте данные миссии.',
+  status = 400,
+): asserts condition {
   if (!condition) throw Object.assign(new Error(message), { status })
 }
 
-export function string(value, length, required = true) {
+export function string(value: unknown, length: number, required = true) {
   check(typeof value === 'string' && value.trim().length <= length && (!required || value.trim()))
   return value.trim()
 }
 
-export function place(value) {
-  const { lat, lng, name } = value || {}
+export function place(value: Place) {
+  check(value, 'Выберите точку на карте.')
+  const { lat, lng, name } = value
   check(
     Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 85.05113 && Math.abs(lng) <= 180,
     'Выберите точку на карте.',
@@ -29,7 +35,7 @@ export const categories = [
   'gift',
 ]
 
-export const placeColors = {
+export const placeColors: Record<string, [string, string]> = {
   blue: ['Синий', '#2256e4'],
   violet: ['Фиолетовый', '#7746ce'],
   pink: ['Розовый', '#ad269e'],

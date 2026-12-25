@@ -1,3 +1,6 @@
+import type { Place, FavoritesLayer, State } from './types.ts'
+type Tags = { class?: unknown; subclass?: unknown }
+type Venue = GeoJSON.Feature & { layer?: { id: string } }
 const sports = [
   'pitch',
   'fitness_centre',
@@ -8,12 +11,14 @@ const sports = [
   'sports',
 ]
 const parks = ['park', 'garden', 'nature_reserve', 'recreation_ground', 'national_park']
-export const isAlley = (name) => /(?:^|\s)аллея(?:\s|$)/iu.test(name)
-export const isSport = (p) => sports.includes(p.class) || sports.includes(p.subclass)
-export const isPark = (p) => parks.includes(p.class) || parks.includes(p.subclass)
+export const isAlley = (name: string) => /(?:^|\s)аллея(?:\s|$)/iu.test(name)
+export const isSport = (p: Tags) =>
+  sports.includes(String(p.class || '')) || sports.includes(String(p.subclass || ''))
+export const isPark = (p: Tags) =>
+  parks.includes(String(p.class || '')) || parks.includes(String(p.subclass || ''))
 
-export function preset(kind, name = '', subclass = '') {
-  const has = (...options) => options.includes(kind) || options.includes(subclass)
+export function preset(kind: string, name = '', subclass = '') {
+  const has = (...options: string[]) => options.includes(kind) || options.includes(subclass)
   if (has('atm', 'bank') || /банк|bank/i.test(name)) return 'other'
   if (
     has('outpost', 'pickup', 'post', 'post_office', 'parcel_locker', 'pick_up') ||
@@ -51,7 +56,7 @@ export function preset(kind, name = '', subclass = '') {
   return 'other'
 }
 
-export function searchTerm(q) {
+export function searchTerm(q: string) {
   return q
     .trim()
     .replace(/^(?:аптек[аи] +)?столл?ичк[аи]$/iu, 'Столички')
@@ -59,16 +64,21 @@ export function searchTerm(q) {
     .replace(/(пвз\s*)?(озон|ozon)(\s*пвз)?/iu, 'Ozon')
 }
 
-export async function searchPlaces(query, signal) {
+export async function searchPlaces(query: Record<string, string | number>, signal: AbortSignal) {
   const res = await fetch(
-    'https://photon.komoot.io/api/?' + new URLSearchParams({ lang: 'default', ...query }),
+    'https://photon.komoot.io/api/?' +
+      new URLSearchParams({
+        lang: 'default',
+        ...Object.fromEntries(Object.entries(query).map(([k, v]) => [k, String(v)])),
+      }),
     {
       signal: AbortSignal.any([signal, AbortSignal.timeout(9000)]),
       referrerPolicy: 'no-referrer',
     },
   )
   if (!res.ok) throw Error('Поиск недоступен.')
-  const { features } = await res.json()
+  const { features }: { features: GeoJSON.Feature<GeoJSON.Point, Record<string, string>>[] } =
+    await res.json()
   return features
     .filter((f) => f.geometry?.type === 'Point')
     .map(({ geometry, properties: p }) => {
@@ -93,8 +103,9 @@ export const clean = (s = '') =>
     .toLowerCase()
     .replaceAll('ё', 'е')
     .replace(/[^\p{L}\p{N}]/gu, '')
-export const coordinates = (p) => p.lng.toFixed(5) + ',' + p.lat.toFixed(5)
-export const samePlace = (a, b) => a && b && coordinates(a) === coordinates(b)
+export const coordinates = (p: Place) => p.lng.toFixed(5) + ',' + p.lat.toFixed(5)
+export const samePlace = (a: Place | null | undefined, b: Place | null | undefined) =>
+  a && b && coordinates(a) === coordinates(b)
 const aliases = [
   ['столички', 'столичка', 'столлички', 'столличка', 'аптекистолички', 'аптекастолички'],
   ['цех85', 'tseh85', 'ceh85'],
@@ -115,36 +126,36 @@ const aliases = [
   ['яндексмаркет', 'yandexmarket'],
 ]
 const index = new Map(aliases.flatMap((group) => group.map((s) => [s, group[0]])))
-export function brand(name) {
+export function brand(name: string) {
   const key = clean(name)
   if (key.includes('вольчек')) return 'булочныефвольчека'
   return index.get(key) || key
 }
-export function mergeFavorites({ family, personal }) {
+export function mergeFavorites({ family, personal }: State['favorites']): FavoritesLayer {
   const names = new Set([...family.names, ...personal.names].map(brand).filter(Boolean))
-  const points = new Map()
+  const points = new Map<string, Place>()
   for (const [scope, group] of Object.entries({ family, personal })) {
     for (const p of group.points)
       points.set(brand(p.name) + coordinates(p), { ...p, scope, custom: true, icon: glyph(p) })
   }
   return { names, points: [...points.values()], greenSpaces: personal.greenSpaces !== false }
 }
-export function glyph(p) {
-  const icon =
-    {
-      parcel: 'parcel',
-      shopping: 'store',
-      pharmacy: 'med',
-      date: 'sight',
-      walk: 'park',
-      workout: 'sport',
-      gift: 'gift',
-      coffee: 'coffee',
-      food: 'food',
-      other: 'sight',
-    }[p.preset] || 'store'
+export function glyph(p: Pick<Place, 'name' | 'preset' | 'color'>) {
+  const presets: Record<string, string> = {
+    parcel: 'parcel',
+    shopping: 'store',
+    pharmacy: 'med',
+    date: 'sight',
+    walk: 'park',
+    workout: 'sport',
+    gift: 'gift',
+    coffee: 'coffee',
+    food: 'food',
+    other: 'sight',
+  }
+  const icon = presets[p.preset || ''] || 'store'
   if (p.color) return icon + ':' + p.color
-  if (icon === 'parcel') return { озон: 'ozon', вб: 'wb' }[brand(p.name)] || icon
+  if (icon === 'parcel') return ({ озон: 'ozon', вб: 'wb' } as Record<string, string>)[brand(p.name)] || icon
   return icon
 }
 // A selected map symbol should keep the icon drawn by the base layer, even
@@ -162,20 +173,23 @@ export const venueIcons = {
 const iconByClass = new Map(
   Object.entries(venueIcons).flatMap(([icon, kinds]) => kinds.map((kind) => [kind, icon])),
 )
-export function matchBrand(names, p) {
+export function matchBrand(names: Set<string>, p: Pick<Place, 'name' | 'sport'>) {
   if (!p.name || /банк|bank/i.test(p.name)) return false
   if (p.sport && names.has('спортивныеплощадки')) return true
   return names.has(brand(p.name))
 }
-export function fromFeature(f) {
+export function fromFeature(f: Venue): Place | null {
   const { properties: p } = f
+  if (!p) return null
   const sport = isSport(p)
   const name = p['name:ru'] || p.name || (sport ? 'Спортивная площадка' : '')
   if (!name || f.geometry.type !== 'Point') return null
   const [lng, lat] = f.geometry.coordinates
-  const type = p.preset || preset(p.class, name, p.subclass)
+  const type = p.preset || preset(p.class, name, p.subclass || '')
   const icon =
-    f.layer?.id === 'venues' ? iconByClass.get(p.class) || 'store' : p.icon || glyph({ name, preset: type })
+    f.layer?.id === 'venues'
+      ? iconByClass.get(p.class || '') || 'store'
+      : p.icon || glyph({ name, preset: type })
   return {
     lng,
     lat,
@@ -187,4 +201,4 @@ export function fromFeature(f) {
     ...(p.custom && { id: p.id, scope: p.scope, custom: true, color: p.color }),
   }
 }
-export const yandex = (p) => 'https://yandex.ru/maps/?rtext=~' + p.lat + ',' + p.lng + '&rtt=pd'
+export const yandex = (p: Place) => 'https://yandex.ru/maps/?rtext=~' + p.lat + ',' + p.lng + '&rtt=pd'

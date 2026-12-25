@@ -1,4 +1,21 @@
-import React, { useEffect, useRef, useState, useMemo } from 'react'
+import type {
+  Action,
+  Report,
+  Context,
+  Place,
+  State,
+  Selection,
+  Inside,
+  Mission,
+  HomeMission,
+  Draft,
+  Pin,
+  Plan,
+  MapControls,
+  TelegramApp,
+  CityMap,
+} from './types.ts'
+import { useEffect, useRef, useState, useMemo } from 'react'
 import {
   ArrowLeft,
   Bell,
@@ -11,30 +28,29 @@ import {
   Star,
   PanelsTopLeft,
   LocateFixed,
-  House,
 } from 'lucide-react'
-import { missionIcon, slots, Close, api } from './shared.jsx'
-import { normalizePlan, roomTarget } from '../server/plan.js'
-import { Board, Editor, Details, Header, newDraft, editDraft } from './Missions.jsx'
-import { useWeather, Weather } from './Weather.jsx'
-import { City, SearchBox } from './City.jsx'
+import { missionIcon, slots, Close, api } from './shared.tsx'
+import { normalizePlan, roomTarget } from '../server/plan.ts'
+import { Board, Editor, Details, Header, newDraft, editDraft } from './Missions.tsx'
+import { useWeather, Weather } from './Weather.tsx'
+import { City, SearchBox } from './City.tsx'
 
-import { Home, PlanUpload, blankPlan } from './Home.jsx'
-import { indoorPoint } from './MapHome.jsx'
-import { MapCard } from './MissionCard.jsx'
-import { Favorites, PlaceMenu, favoritePoint } from './Favorites.jsx'
-import { brand, coordinates, samePlace, glyph, mergeFavorites } from './places.js'
-import { makeSnapshot } from './Snapshot.jsx'
+import { Home, PlanUpload, blankPlan } from './Home.tsx'
+import { indoorPoint } from './MapHome.tsx'
+import { MapCard } from './MissionCard.tsx'
+import { Favorites, PlaceMenu, favoritePoint } from './Favorites.tsx'
+import { brand, coordinates, samePlace, glyph, mergeFavorites } from './places.ts'
+import { makeSnapshot } from './Snapshot.tsx'
 import '@fontsource/oswald/cyrillic-600.css'
 import '@fontsource/oswald/latin-600.css'
 import './adventure.css'
 
-function DesktopSize({ report }) {
+function DesktopSize({ report }: { report: Report }) {
   const [, redraw] = useState(0)
   useEffect(() => {
     const update = () => redraw((n) => n + 1)
     const failed = () => report('Этот клиент Telegram не поддерживает полный экран.')
-    let app
+    let app: TelegramApp | undefined
     function setup() {
       app = window.Telegram?.WebApp
       app?.onEvent?.('fullscreenChanged', update)
@@ -51,6 +67,7 @@ function DesktopSize({ report }) {
   }, [])
   const tg = window.Telegram?.WebApp
   if (
+    !tg ||
     !['tdesktop', 'macos', 'weba', 'webk', 'web', 'unigram'].includes(tg?.platform) ||
     !tg.isVersionAtLeast('8.0') ||
     !tg.requestFullscreen
@@ -69,8 +86,24 @@ function DesktopSize({ report }) {
   )
 }
 
-function Profile({ data, back, save, pick, run, busy, report, favorites, home }) {
-  const me = data.users.find((u) => u.id === data.user)
+function Profile({
+  data,
+  back,
+  save,
+  pick,
+  run,
+  busy,
+  report,
+  favorites,
+  home,
+}: Context & {
+  back: Action
+  save: (slot: string, place?: Place | null) => void
+  pick: (slot: string) => void
+  favorites: Action
+  home: (file?: Plan) => void
+}) {
+  const me = data.users.find((u) => u.id === data.user)!
   const [unlink, setUnlink] = useState(false)
   const partner = data.users.find((u) => u !== me)
   function link() {
@@ -85,7 +118,7 @@ function Profile({ data, back, save, pick, run, busy, report, favorites, home })
     <>
       <Header title={me.name} back={back} />
       <div className="scroll profile">
-        {data.demo && (
+        {data.demo && partner && (
           <div className="note">
             Локальное демо. Дом и план сохраняются на диске. Остальные изменения сбросятся при перезапуске.
             <button className="secondary" onClick={() => run('login', { user: partner.id }, back)}>
@@ -96,7 +129,7 @@ function Profile({ data, back, save, pick, run, busy, report, favorites, home })
         {!partner && <p>Пока вы в команде одни. Создайте второй аккаунт на сервере.</p>}
         <h3>Наши места</h3>
         {slots(data)
-          .filter((s) => s.id === 'home' || s.id.endsWith(data.user))
+          .filter((s) => s.id === 'home' || s.id.endsWith(String(data.user)))
           .map((s) => (
             <div className="placeRow" key={s.id}>
               <button onClick={() => pick(s.id)}>
@@ -144,11 +177,14 @@ function Profile({ data, back, save, pick, run, busy, report, favorites, home })
                     <button
                       className="notificationRow"
                       role="switch"
-                      aria-checked={data.notifications[key]}
+                      aria-checked={data.notifications[key as keyof State['notifications']]}
                       disabled={busy}
                       key={key}
                       onClick={() =>
-                        run('notifications', { ...data.notifications, [key]: !data.notifications[key] })
+                        run('notifications', {
+                          ...data.notifications,
+                          [key]: !data.notifications[key as keyof State['notifications']],
+                        })
                       }
                     >
                       {label}
@@ -198,13 +234,13 @@ function Profile({ data, back, save, pick, run, busy, report, favorites, home })
   )
 }
 
-function groupedPoints(data, target, homeTasks) {
-  const groups = new Map()
+function groupedPoints(data: State, target: string | null, homeTasks: HomeMission[]) {
+  const groups = new Map<string, Pin>()
   for (const m of data.missions) {
     if (m.finished || !m.place) continue
     const key = coordinates(m.place)
     if (!groups.has(key)) groups.set(key, { place: m.place, type: m.type, label: m.title, key, tasks: [] })
-    groups.get(key).tasks.push(m)
+    groups.get(key)!.tasks!.push(m)
   }
   for (const slot of slots(data)) {
     const place = data.places[slot.id]
@@ -220,28 +256,28 @@ function groupedPoints(data, target, homeTasks) {
   }
   return [...groups.values()]
 }
-export default function Dashboard({ data, run, busy, report }) {
+export default function Dashboard({ data, run, busy, report }: Context) {
   const requested = Number(new URLSearchParams(location.search).get('mission'))
-  const [selected, setSelected] = useState(requested)
+  const [selected, setSelected] = useState<number | null>(requested)
   const [screen, setScreen] = useState(requested ? 'detail' : 'list')
   const [history, setHistory] = useState(false)
   const [peek, setPeek] = useState(false)
-  const [draft, setDraft] = useState(null)
-  const [target, setTarget] = useState(null)
-  const [point, setPoint] = useState(null)
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [target, setTarget] = useState<string | null>(null)
+  const [point, setPoint] = useState<Place | null>(null)
   const [docked, setDocked] = useState(false)
   const [scope, setScope] = useState('family')
-  const [editPoint, setEditPoint] = useState(null)
-  const [room, setRoom] = useState(null)
-  const [editPlan, setEditPlan] = useState(null)
-  const [imported, setImported] = useState(null)
+  const [editPoint, setEditPoint] = useState<ReturnType<typeof favoritePoint> | null>(null)
+  const [room, setRoom] = useState<Selection | null>(null)
+  const [editPlan, setEditPlan] = useState<Plan | null>(null)
+  const [imported, setImported] = useState<Plan | null>(null)
   const [level, setLevel] = useState(data.layout.plan?.floors[0]?.level)
-  const [archived, setArchived] = useState({})
+  const [archived, setArchived] = useState<Record<number, Plan>>({})
   const [capturing, setCapturing] = useState(false)
-  const [mapInstance, setMapInstance] = useState(null)
-  const map = useRef({})
-  const oldCamera = useRef(null)
-  const [area, setArea] = useState(null)
+  const [mapInstance, setMapInstance] = useState<CityMap | null>(null)
+  const map = useRef<MapControls>({})
+  const oldCamera = useRef<import('maplibre-gl').EaseToOptions | null>(null)
+  const [area, setArea] = useState<string | null>(null)
   const sky = useWeather(area)
   const favorites = useMemo(
     () => mergeFavorites(data.favorites),
@@ -261,15 +297,17 @@ export default function Dashboard({ data, run, busy, report }) {
         versions.add(Number(version))
     return versions
   }, [plan, archived, data.layout.version])
-  const homeTasks = data.missions.filter((m) => !m.finished && sameLayout.has(m.inside?.version))
+  const homeTasks = data.missions.filter(
+    (m): m is HomeMission => !m.finished && !!m.inside && sameLayout.has(m.inside.version),
+  )
   const floorLevel = plan?.floors.find((f) => f.level === level)?.level ?? plan?.floors[0]?.level
-  const me = data.users.find((u) => u.id === data.user)
+  const me = data.users.find((u) => u.id === data.user)!
   const current = data.missions.find((m) => m.id === selected)
   const picking = screen === 'pick'
-  const detail = screen === 'detail' && current
-  const creating = screen === 'create'
-  const inside = detail?.inside || (creating && draft?.inside)
-  const currentPlan = sameLayout.has(inside?.version) ? plan : archived[inside?.version]
+  const detail = screen === 'detail' ? current : undefined
+  const creating = screen === 'create' && !!draft
+  const inside = detail?.inside || (creating ? draft.inside : null)
+  const currentPlan = !inside || sameLayout.has(inside.version) ? plan : archived[inside.version]
   const atHome = screen === 'home'
   const activePlan = (atHome && editPlan) || currentPlan || plan
   const activeLevel = inside?.level || (atHome && room?.level) || floorLevel
@@ -278,12 +316,12 @@ export default function Dashboard({ data, run, busy, report }) {
   const locationPoint = browsing ? point : creating ? draft?.place : null
   const group = groupedPoints(data, target, homeTasks)
   const match = group.find((p) => samePlace(p.place, locationPoint))
-  const points = group
+  const points: Pin[] = group
     .filter((p) => (!detail || !samePlace(detail.place, p.place)) && !(p === match && locationPoint?.icon))
     .map((p) => ({ ...p, highlight: p === match }))
   if (locationPoint && !match && !locationPoint.icon)
     points.push({ place: locationPoint, label: locationPoint.name, key: 'cursor', type: 'cursor' })
-  function missionPlace(place, preset) {
+  function missionPlace(place: Place, preset: string) {
     const saved = favorites.points.find((p) => samePlace(p, place) && brand(p.name) === brand(place.name))
     return (
       saved || {
@@ -293,7 +331,7 @@ export default function Dashboard({ data, run, busy, report }) {
       }
     )
   }
-  function go(p, zoom) {
+  function go(p: Place, zoom?: number) {
     requestAnimationFrame(() => map.current.go?.(p, zoom))
   }
   function remember() {
@@ -327,7 +365,7 @@ export default function Dashboard({ data, run, busy, report }) {
   }
   function back() {
     if (capturing) return
-    const dialog = document.querySelector('dialog[open]')
+    const dialog = document.querySelector<HTMLDialogElement>('dialog[open]')
     if (dialog) return dialog.close()
     if (picking) {
       setTarget(null)
@@ -352,14 +390,14 @@ export default function Dashboard({ data, run, busy, report }) {
     if (screen === 'home' && !home && !imported) board()
   }, [current, screen, home, imported])
   useEffect(() => {
-    const needed = new Set()
+    const needed = new Set<number>()
     if (inside) needed.add(inside.version)
     for (const m of data.missions)
       if (!m.finished && m.inside && roomTarget(plan, m.inside).room) needed.add(m.inside.version)
     let cancelled = false
     for (const version of needed) {
       if (version === data.layout.version || archived[version]) continue
-      api('layouts/' + version)
+      api<{ plan: Plan }>('layouts/' + version)
         .then((result) => {
           if (!cancelled) setArchived((prev) => ({ ...prev, [version]: normalizePlan(result.plan) }))
         })
@@ -372,7 +410,7 @@ export default function Dashboard({ data, run, busy, report }) {
     }
   }, [inside?.version, data.layout.version, data.missions])
   useEffect(() => {
-    const key = (e) => {
+    const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !document.querySelector('.curtain,dialog[open]')) back()
     }
     function setup() {
@@ -391,7 +429,7 @@ export default function Dashboard({ data, run, busy, report }) {
       window.Telegram?.WebApp?.BackButton?.offClick(back)
     }
   })
-  function show(m) {
+  function show(m: Mission) {
     remember()
     setSelected(m.id)
     setScreen('detail')
@@ -399,7 +437,7 @@ export default function Dashboard({ data, run, busy, report }) {
     setTarget(null)
     setEditPlan(null)
   }
-  function create(previous, place, inside, title) {
+  function create(previous?: Mission | null, place?: Place | null, inside?: Inside | null, title?: string) {
     remember()
     const location = inside || previous?.inside
     const next = newDraft(
@@ -407,7 +445,7 @@ export default function Dashboard({ data, run, busy, report }) {
       previous,
       place,
       place?.preset || (inside ? 'other' : undefined),
-      sameLayout.has(location?.version) ? { ...location, version: data.layout.version } : null,
+      location && sameLayout.has(location.version) ? { ...location, version: data.layout.version } : null,
     )
     if (inside) {
       next.place = null
@@ -420,19 +458,19 @@ export default function Dashboard({ data, run, busy, report }) {
     setTarget(null)
     setPoint(null)
   }
-  function pick(slot) {
-    const p = slot === 'mission' ? draft.place : slot === 'custom' ? editPoint.point : data.places[slot]
+  function pick(slot: string) {
+    const p = slot === 'mission' ? draft?.place : slot === 'custom' ? editPoint!.point : data.places[slot]
     setPoint(null)
     setTarget(slot)
     setScreen('pick')
-    if (p?.lat != null) go(p, 17)
+    if (p?.lat != null && p.lng != null) go({ ...p, lat: p.lat, lng: p.lng }, 17)
   }
-  function choose(p) {
+  function choose(p: Place) {
     remember()
     setPoint(p.custom ? { ...p, icon: glyph(p) } : p)
     if (!picking) setScreen('place')
   }
-  function save(slot, p) {
+  function save(slot: string, p?: Place | null) {
     run('places', { slot, place: p }, () => {
       setTarget(null)
       setScreen('profile')
@@ -441,15 +479,16 @@ export default function Dashboard({ data, run, busy, report }) {
     })
   }
   function usePoint() {
+    if (!point) return
     if (!picking) return create(null, point)
     if (target === 'mission') {
-      setDraft({ ...draft, inside: null, place: point })
+      setDraft({ ...draft!, inside: null, place: point })
       setScreen('create')
       setTarget(null)
     } else if (target === 'custom') {
-      const value = editPoint.point
+      const value = editPoint!.point
       setEditPoint({
-        ...editPoint,
+        ...editPoint!,
         point: {
           ...value,
           lng: point.lng,
@@ -460,23 +499,23 @@ export default function Dashboard({ data, run, busy, report }) {
       })
       setScreen('favorites')
       setTarget(null)
-    } else save(target, point)
+    } else if (target) save(target, point)
     setPoint(null)
   }
-  function openFavorites(p) {
+  function openFavorites(p?: Place) {
     const nextScope = p?.scope || scope
     setScope(nextScope)
     setEditPoint(p ? favoritePoint(p, nextScope, data.favorites[nextScope].version) : null)
     setScreen('favorites')
   }
-  function enterHome(selection, fromDraft = false, planFile = null) {
+  function enterHome(selection?: Selection | null, fromDraft = false, planFile: Plan | null = null) {
     if (!home && !planFile?.home) return pick('home')
-    if (atHome) return setRoom(selection)
+    if (atHome) return setRoom(selection ?? null)
     if (planFile) remember()
     const preview = planFile || (!plan ? blankPlan() : null)
     const initial = selection?.level || preview?.floors[0].level || floorLevel
     setTarget(fromDraft ? 'room' : null)
-    setRoom(selection || { level: initial })
+    setRoom(selection || { level: initial ?? 1 })
     setImported(planFile)
     setEditPlan(preview)
     setScreen('home')
@@ -486,15 +525,15 @@ export default function Dashboard({ data, run, busy, report }) {
   function recenter() {
     requestAnimationFrame(() => map.current.home?.())
   }
-  function chooseRoom(inside, title) {
+  function chooseRoom(inside: Inside, title?: string) {
     if (target === 'room') {
-      setDraft({ ...draft, place: null, inside })
+      setDraft({ ...draft!, place: null, inside })
       setTarget(null)
       setScreen('create')
     } else create(null, null, inside, title)
   }
-  function act(action, index) {
-    run('change', { id: selected, version: current.version, action, index }, () => {
+  function act(action: string, index?: number) {
+    run('change', { id: selected, version: current!.version, action, index }, () => {
       if (action === 'finish' || action === 'cancel') {
         board()
         report(action === 'finish' ? 'Миссия выполнена!' : 'Миссия отменена')
@@ -502,7 +541,7 @@ export default function Dashboard({ data, run, busy, report }) {
       }
     })
   }
-  async function submit(body) {
+  async function submit(body: Draft) {
     if (busy || capturing) return
     let preview = null
     if (data.bot) {
@@ -519,7 +558,7 @@ export default function Dashboard({ data, run, busy, report }) {
       return run('edit', { ...body, preview }, (result) => {
         setDraft(null)
         setDocked(false)
-        show(result.missions.find((m) => m.id === body.id))
+        show(result.missions.find((m) => m.id === body.id)!)
         report('Изменения сохранены')
       })
     run('missions', { ...body, preview }, () => {
@@ -581,7 +620,7 @@ export default function Dashboard({ data, run, busy, report }) {
               if (!sameLayout.has(detail.inside.version)) return enterHome()
               return create(null, null, detail.inside)
             }
-            create(null, missionPlace(detail.place, detail.type))
+            create(null, missionPlace(detail.place!, detail.type))
           }}
           changePhoto={(photo) => run('photo', { id: selected, version: detail.version, photo })}
           changeDocument={(patch) => run('document', { id: selected, version: detail.version, ...patch })}
@@ -728,7 +767,7 @@ export default function Dashboard({ data, run, busy, report }) {
         </MapCard>
       )}
       {card}
-      {atHome && (home || imported) && (
+      {atHome && activePlan && (home || imported) && (
         <Home
           {...{ data, busy, run, report, homeTasks, setLevel, recenter }}
           plan={activePlan}

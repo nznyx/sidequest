@@ -1,3 +1,4 @@
+import type { SetValue, Action, Place, State, Attachment, Mission, Draft, Plan, Sky } from './types.ts'
 import React, { useRef, useState } from 'react'
 import {
   Heart,
@@ -23,14 +24,32 @@ import {
   CheckCheck,
   Target,
 } from 'lucide-react'
-import Deadline from './Deadline.jsx'
-import { Preview } from './Snapshot.jsx'
-import { actionFor, roomTarget } from '../server/plan.js'
-import { yandex } from './places.js'
-import { Photo, Documents } from './Photo.jsx'
-import { types, TypeIcon, missionIcon, slots, Close, momentText, Warmth } from './shared.jsx'
+import Deadline from './Deadline.tsx'
+import { Preview } from './Snapshot.tsx'
+import { actionFor, roomTarget } from '../server/plan.ts'
+import { yandex } from './places.ts'
+import { Photo, Documents } from './Photo.tsx'
+import { types, TypeIcon, missionIcon, slots, Close, momentText, Warmth } from './shared.tsx'
 
-export function Board({ data, history, setHistory, peek, setPeek, open, create, profile }) {
+export function Board({
+  data,
+  history,
+  setHistory,
+  peek,
+  setPeek,
+  open,
+  create,
+  profile,
+}: {
+  data: State
+  history: boolean
+  peek: boolean
+  setHistory: SetValue<boolean>
+  setPeek: SetValue<boolean>
+  open: (m: Mission) => void
+  create: Action
+  profile: Action
+}) {
   const { missions, user, users } = data
   const active = missions.filter((m) => !m.finished).sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity))
   const list = history ? missions.filter((m) => m.finished) : active
@@ -94,7 +113,7 @@ export function Board({ data, history, setHistory, peek, setPeek, open, create, 
               ? m.author === m.assignee
                 ? 'Для себя'
                 : 'Мне'
-              : person.name
+              : person!.name
           return (
             <button className="row" key={m.id} onClick={() => open(m)}>
               <div className={'tile ' + m.type}>
@@ -140,7 +159,15 @@ export function Board({ data, history, setHistory, peek, setPeek, open, create, 
   )
 }
 
-export function Header({ title, back, children }) {
+export function Header({
+  title,
+  back,
+  children,
+}: {
+  title: React.ReactNode
+  back: Action
+  children?: React.ReactNode
+}) {
   return (
     <div className="heading">
       <h2>{title}</h2>
@@ -164,6 +191,20 @@ export function Details({
   another,
   sky,
   plan,
+}: {
+  data: State
+  m: Mission
+  back: Action
+  act: (action: string, index?: number) => void
+  repeat: (m: Mission) => void
+  edit: Action
+  go: Action
+  busy: boolean
+  changePhoto: (photo: string | null) => void
+  changeDocument: (patch: { add: Attachment } | { remove: number }) => void
+  another: Action
+  sky: Sky
+  plan?: Plan | null
 }) {
   const [confirm, setConfirm] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -172,7 +213,7 @@ export function Details({
   const mine = m.together || m.assignee === data.user
   const author = m.author === data.user
   const left = m.items.filter((i) => !i.done && !i.optional).length
-  const name = (id) => data.users.find((u) => u.id === id).name
+  const name = (id: number) => data.users.find((u) => u.id === id)!.name
   return (
     <>
       <div className={'missionCover ' + m.type}>
@@ -233,7 +274,7 @@ export function Details({
           {m.finished ? 'Готово · ' : m.due && m.together ? 'Встреча · ' : ''}
           {momentText(m.finished || m.due)}
         </div>
-        {data.bot && !m.finished && m.reminder > Date.now() && (
+        {data.bot && !m.finished && m.reminder && m.reminder > Date.now() && (
           <div className="info">
             <Bell size={19} />
             Напоминание · {momentText(m.reminder)}
@@ -343,7 +384,13 @@ export function Details({
   )
 }
 
-export function newDraft(data, previous, place, type = 'coffee', inside = previous?.inside) {
+export function newDraft(
+  data: State,
+  previous?: Mission | null,
+  place?: Place | null,
+  type = 'coffee',
+  inside = previous?.inside,
+): Draft {
   if (!inside || inside.version !== data.layout.version) inside = null
   if (inside?.object) {
     const { room, object } = roomTarget(data.layout.plan, inside)
@@ -352,7 +399,7 @@ export function newDraft(data, previous, place, type = 'coffee', inside = previo
   }
   return {
     type,
-    title: (type === 'parcel' && types.parcel.ideas[place?.name]) || types[type].title,
+    title: (type === 'parcel' && types.parcel.ideas[place?.name || '']) || types[type].title,
     note: '',
     place,
     inside,
@@ -371,14 +418,16 @@ export function newDraft(data, previous, place, type = 'coffee', inside = previo
       warmth: previous.warmth,
       items: previous.items.map(({ name, optional }) => ({ name, optional })),
       lead: previous.due ? previous.lead : types[previous.type].lead,
-      assignee: previous.together ? data.users.find((u) => u.id !== data.user)?.id : previous.assignee,
+      assignee: previous.together
+        ? (data.users.find((u) => u.id !== data.user)?.id ?? data.user)
+        : previous.assignee,
       together: !!previous.together,
       list: !!previous.items.length,
     }),
     due: null,
   }
 }
-export function editDraft(data, m) {
+export function editDraft(data: State, m: Mission): Draft {
   return {
     ...newDraft(data, m),
     author: m.author,
@@ -395,7 +444,8 @@ export function editDraft(data, m) {
   }
 }
 
-const leadText = (n) => ({ 60: '1 ч', 120: '2 ч', 1440: '1 день' })[n] || n + ' мин'
+const leadText = (n: number) =>
+  (({ 60: '1 ч', 120: '2 ч', 1440: '1 день' }) as Record<number, string>)[n] || n + ' мин'
 
 export function Editor({
   data,
@@ -409,6 +459,18 @@ export function Editor({
   docked,
   toggleDock,
   capturing,
+}: {
+  data: State
+  draft: Draft
+  setDraft: SetValue<Draft | null>
+  back: Action
+  pick: Action
+  submit: (draft: Draft) => void
+  busy: boolean
+  chooseRoom: Action
+  docked: boolean
+  toggleDock: Action
+  capturing: boolean
 }) {
   const [processing, setProcessing] = useState(false)
   const item = d.unsaved || ''
@@ -420,7 +482,7 @@ export function Editor({
           ...types.other,
           tip: 'Что учесть дома?',
           ideas: {
-            ...(actionFor(object) && { [object.name]: actionFor(object) }),
+            ...(object && actionFor(object) && { [object.name]: actionFor(object) }),
             Уборка: 'Навести порядок · ' + room.name,
             Пол: 'Помыть пол · ' + room.name,
             Пыль: 'Вытереть пыль · ' + room.name,
@@ -428,11 +490,11 @@ export function Editor({
         }
       : types[d.type]
   const optional = !!d.optional
-  const itemField = useRef()
-  const change = (patch) => setDraft((prev) => prev && { ...prev, ...patch })
+  const itemField = useRef<HTMLInputElement>(null)
+  const change = (patch: Partial<Draft>) => setDraft((prev) => prev && { ...prev, ...patch })
   const { due } = d
-  const past = due && due !== d.originalDue && due <= Date.now()
-  const stale = d.id && data.missions.find((m) => m.id === d.id)?.version !== d.version
+  const past = !!due && due !== d.originalDue && due <= Date.now()
+  const stale = !!d.id && data.missions.find((m) => m.id === d.id)?.version !== d.version
   const short = due && d.lead && due - Date.now() <= d.lead * 60000
   function add() {
     if (!item.trim() || d.items.length >= 60) return
@@ -686,17 +748,19 @@ export function Editor({
                 Комната
               </button>
             )}
-            {slots(data)
-              .filter((s) => data.places[s.id])
-              .map((s) => (
+            {slots(data).map((s) => {
+              const place = data.places[s.id]
+              if (!place) return null
+              return (
                 <button
                   key={s.id}
-                  onClick={() => change({ inside: null, place: { ...data.places[s.id], name: s.label } })}
+                  onClick={() => change({ inside: null, place: { ...place, name: s.label } })}
                 >
                   <s.icon size={15} />
                   {s.label}
                 </button>
-              ))}
+              )
+            })}
           </div>
         </section>
         <section>

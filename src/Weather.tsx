@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useRef } from 'react'
+import type { Forecast, Sky } from './types.ts'
+import { useEffect, useState, useRef } from 'react'
 import {
   CloudFog,
   Cloud,
@@ -13,9 +14,9 @@ import {
   Sunrise,
   Clock,
 } from 'lucide-react'
-import { lighting, localClock, weatherType } from './daylight.js'
+import { lighting, localClock, weatherType } from './daylight.ts'
 
-const options = {
+const options: Record<string, [string, typeof Moon]> = {
   auto: ['Авто', Clock],
   sunrise: ['Восход', Sunrise],
   day: ['День', Sun],
@@ -25,7 +26,7 @@ const options = {
 }
 const key = 'sidequest:lighting'
 
-const conditions = {
+const conditions: Record<string, [string, typeof Moon]> = {
   auto: ['По прогнозу', Clock],
   clear: ['Ясно', Sun],
   clouds: ['Переменная облачность', CloudSun],
@@ -37,9 +38,10 @@ const conditions = {
   storm: ['Гроза', CloudLightning],
 }
 const automatic = { mode: 'auto', weather: 'auto', clock: '' }
-function readSettings() {
+function readSettings(): typeof automatic {
   try {
     const old = localStorage.getItem(key)
+    if (!old) return automatic
     if (Object.hasOwn(options, old)) return { ...automatic, mode: old }
     const data = JSON.parse(old)
     if (
@@ -51,9 +53,9 @@ function readSettings() {
   } catch {}
   return automatic
 }
-export function useWeather(area) {
+export function useWeather(area: string | null) {
   const [settings, setSettings] = useState(readSettings)
-  const [weather, setWeather] = useState(null)
+  const [weather, setWeather] = useState<Forecast | null>(null)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 60000)
@@ -72,7 +74,7 @@ export function useWeather(area) {
           daily: 'sunrise,sunset',
           timezone: 'auto',
           timeformat: 'unixtime',
-          forecast_days: 1,
+          forecast_days: '1',
         })
         const r = await fetch('https://api.open-meteo.com/v1/forecast?' + params, {
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]),
@@ -95,7 +97,7 @@ export function useWeather(area) {
   }, [area])
   const light = lighting(now, weather, area, settings.mode, settings.clock)
   const effect = settings.weather === 'auto' ? weatherType(weather?.current?.weather_code) : settings.weather
-  function select(changes) {
+  function select(changes: Partial<typeof automatic>) {
     const next = { ...settings, ...changes }
     setSettings(next)
     try {
@@ -104,14 +106,14 @@ export function useWeather(area) {
   }
   return { ...light, weather, settings, select, effect, overcast: !['clear', 'clouds'].includes(effect) }
 }
-export function Weather({ weather, settings, select, effect, theme, date, offset, rise, set }) {
+export function Weather({ weather, settings, select, effect, theme, date, offset, rise, set }: Sky) {
   const [open, setOpen] = useState(false)
   const [description, Icon] = effect === 'clear' && theme === 'night' ? ['Ясно', Moon] : conditions[effect]
   const current = weather?.current
   const temp = current ? Math.round(current.temperature_2m) + '°' : null
   const debug = !!settings.clock || settings.mode !== 'auto' || settings.weather !== 'auto'
   useEffect(() => {
-    function close(e) {
+    function close(e: KeyboardEvent) {
       if (e.key === 'Escape') setOpen(false)
     }
     if (open) window.addEventListener('keydown', close)
@@ -216,27 +218,27 @@ export function Weather({ weather, settings, select, effect, theme, date, offset
 }
 
 // A small, transparent weather canvas keeps text and interactive controls crisp.
-export function Atmosphere({ sky, world }) {
-  const node = useRef()
+export function Atmosphere({ sky, world }: { sky: Sky; world: boolean }) {
+  const node = useRef<HTMLCanvasElement>(null)
   const { effect, theme } = sky
   useEffect(() => {
-    const canvas = node.current
-    const ctx = canvas.getContext('2d')
+    const canvas = node.current!
+    const ctx = canvas.getContext('2d')!
     const staticFrame = matchMedia('(prefers-reduced-motion: reduce)').matches
     const wet = ['drizzle', 'rain', 'storm'].includes(effect)
     const snow = effect === 'snow'
     const fog = effect === 'fog'
     const clouds = ['clouds', 'overcast', 'storm'].includes(effect)
-    let w,
-      h,
-      frame,
+    let w: number,
+      h: number,
+      frame: number,
       last = 0
     const particles = Array.from({ length: 360 }, (_, i) => ({
       x: (i * 0.618034) % 1,
       y: (i * 0.27316) % 1,
       z: 0.35 + ((i * 0.773) % 1) * 0.65,
     }))
-    function draw(time) {
+    function draw(time: number) {
       if (world) return
       if (!staticFrame && effect !== 'clear') frame = requestAnimationFrame(draw)
       if (time && time - last < (wet || snow ? 36 : 78)) return

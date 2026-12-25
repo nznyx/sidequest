@@ -1,22 +1,43 @@
-import { warmCity } from './tiles.js'
-import { insideFloor } from './scenery.js'
+import type { Action, Place, CityMap } from './types.ts'
+import { warmCity } from './tiles.ts'
+import { insideFloor } from './scenery.ts'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import maplibregl from 'maplibre-gl'
-import { TypeIcon } from './shared.jsx'
-import { FloorIcon } from './Floor.jsx'
-import { homeZoom, floorProjection } from './MapHome.jsx'
+import { TypeIcon } from './shared.tsx'
+import { FloorIcon } from './Floor.tsx'
+import { homeZoom, floorProjection } from './MapHome.tsx'
 
 const small = () => matchMedia('(max-width:760px)').matches
 
-export function MapCard({ map, place, kind, back, children, docked = false, type, offset = 38 }) {
-  const panel = useRef()
+export function MapCard({
+  map: instance,
+  place: anchor,
+  kind,
+  back,
+  children,
+  docked = false,
+  type,
+  offset = 38,
+}: {
+  map: CityMap | null
+  place?: Place | NonNullable<ReturnType<typeof import('./MapHome.tsx').indoorPoint>> | null
+  kind: string
+  back: Action
+  children: React.ReactNode
+  docked?: boolean
+  type?: string
+  offset?: number
+}) {
+  const map = instance
+  const place = anchor
+  const panel = useRef<HTMLDivElement>(null)
   const close = useRef(back)
   close.current = back
   const [mobile, setMobile] = useState(small)
   const editor = kind === 'create'
   const detail = kind === 'detail'
-  const indoor = !!place?.point
-  const anchored = !!(map && place && (indoor || !(editor && (docked || mobile))))
+  const indoor = !!place && 'point' in place
+  const anchored = !!map && !!place && (indoor || !(editor && (docked || mobile)))
   useEffect(() => {
     const mq = matchMedia('(max-width:760px)')
     const update = () => setMobile(mq.matches)
@@ -24,15 +45,18 @@ export function MapCard({ map, place, kind, back, children, docked = false, type
     return () => mq.removeEventListener('change', update)
   }, [])
   useLayoutEffect(() => {
-    if (!anchored) return
-    const node = panel.current
-    const target = [place.lng, place.lat]
+    if (!anchored || !instance || !anchor) return
+    const map = instance
+    const place = anchor
+    const indoor = 'point' in place
+    const node = panel.current!
+    const target: [number, number] = [place.lng, place.lat]
     const canvas = map.getContainer()
     // Leave the actual position visible beside the panel, or above it on a phone.
     const dx = editor ? (mobile ? 0 : 56) : detail && !mobile ? 70 : 0
     const dy = detail ? (mobile ? 56 : 0) : editor ? 0 : -offset
-    let lastSize,
-      frame,
+    let lastSize: string,
+      frame: number,
       inside = false
     const size = () =>
       [canvas.clientWidth, canvas.clientHeight, node.offsetHeight, node.offsetWidth].join('/')
@@ -97,7 +121,7 @@ export function MapCard({ map, place, kind, back, children, docked = false, type
           Math.sin((pitch * Math.PI) / 180)
         : 0
       if (initial) warmCity(map, target)
-      const camera = {
+      const camera: maplibregl.FlyToOptions = {
         center: target,
         zoom,
         pitch,
@@ -135,7 +159,7 @@ export function MapCard({ map, place, kind, back, children, docked = false, type
     const padding = map.getPadding()
     map.resize()
     if (mobile && (detail || indoor) && extra > 0)
-      map.setPadding({ ...padding, bottom: padding.bottom + extra })
+      map.setPadding({ ...padding, bottom: (padding.bottom ?? 0) + extra })
     map.on('move', position)
     map.on('moveend', end)
     focus(true)
@@ -158,9 +182,9 @@ export function MapCard({ map, place, kind, back, children, docked = false, type
     kind,
     place?.lat,
     place?.lng,
-    place?.custom,
-    place?.floor?.level,
-    place?.point?.z,
+    !indoor && place?.custom,
+    indoor && place.floor.level,
+    indoor && place.point.z,
     offset,
     mobile,
   ])
@@ -176,7 +200,7 @@ export function MapCard({ map, place, kind, back, children, docked = false, type
           {indoor ? (
             <FloorIcon kind={place.point.kind} category={type} size={25} />
           ) : (
-            <TypeIcon type={type} size={25} />
+            <TypeIcon type={type || 'other'} size={25} />
           )}
         </span>
       )}

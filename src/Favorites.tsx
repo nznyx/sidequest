@@ -1,4 +1,5 @@
-import React, { useState } from 'react'
+import type { Action, Context, Place, FavoritesGroup, Mission } from './types.ts'
+import { useState } from 'react'
 import {
   Pencil,
   Plus,
@@ -10,13 +11,13 @@ import {
   MapPinPlus,
   House,
 } from 'lucide-react'
-import { types, TypeIcon, missionIcon, Close, momentText } from './shared.jsx'
-import { Header } from './Missions.jsx'
-import { brand, glyph, yandex } from './places.js'
-import { symbolStyle } from './poi.js'
-import { placeColors } from '../server/validation.js'
+import { types, TypeIcon, missionIcon, Close, momentText } from './shared.tsx'
+import { Header } from './Missions.tsx'
+import { brand, glyph, yandex } from './places.ts'
+import { symbolStyle } from './poi.ts'
+import { placeColors } from '../server/validation.ts'
 
-function PlaceIcon({ point }) {
+function PlaceIcon({ point }: { point: Pick<Place, 'name' | 'preset' | 'color'> }) {
   const { path, background, stroke } = symbolStyle(glyph(point))
   return (
     <svg
@@ -36,7 +37,8 @@ function PlaceIcon({ point }) {
   )
 }
 
-export function favoritePoint(p, scope = 'family', version) {
+export type FavoriteEdit = ReturnType<typeof favoritePoint>
+export function favoritePoint(p: Place | null, scope = 'family', version?: number) {
   const name = p?.name === 'Точка на карте' ? '' : p?.name || ''
   return {
     scope: p?.scope || scope,
@@ -49,11 +51,11 @@ export function favoritePoint(p, scope = 'family', version) {
       lng: p?.lng,
       preset: p?.preset || 'other',
       color: p?.color,
-      id: p?.custom ? p.id : crypto.getRandomValues(new Uint32Array(2)).join('-'),
+      id: p?.custom && p.id ? p.id : crypto.getRandomValues(new Uint32Array(2)).join('-'),
     },
   }
 }
-function Visibility({ scope, change }) {
+function Visibility({ scope, change }: { scope: string; change: (next: string) => void }) {
   return (
     <div className="toggle">
       {['family', 'personal'].map((id, i) => (
@@ -69,19 +71,39 @@ function Visibility({ scope, change }) {
     </div>
   )
 }
-export function Favorites({ data, run, busy, back, locate, edit, scope, setScope, pick, go, report }) {
+export function Favorites({
+  data,
+  run,
+  busy,
+  back,
+  locate,
+  edit,
+  scope,
+  setScope,
+  pick,
+  go,
+  report,
+}: Context & {
+  back: Action
+  locate: (point: FavoriteEdit | null) => void
+  edit: FavoriteEdit | null
+  scope: string
+  setScope: (s: string) => void
+  pick: (slot: string) => void
+  go: (p: Place) => void
+}) {
   const [name, setName] = useState('')
-  const [renaming, setRenaming] = useState(null)
-  const [confirm, setConfirm] = useState(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<string | null>(null)
   const group = data.favorites[scope]
-  function save(changes, after) {
+  function save(changes: Partial<FavoritesGroup>, after?: Action) {
     const version = edit?.existing ? edit.version : group.version
     run('favorites', { scope, ...group, ...changes, version }, () => {
       after?.()
       report('Важные места обновлены')
     })
   }
-  function changeScope(next) {
+  function changeScope(next: string) {
     setScope(next)
     setName('')
     setRenaming(null)
@@ -101,8 +123,9 @@ export function Favorites({ data, run, busy, back, locate, edit, scope, setScope
     })
   }
   const p = edit?.point
-  const change = (changes) => locate({ ...edit, point: { ...p, ...changes } })
-  if (p)
+  const change = (changes: Partial<Place>) =>
+    edit && locate({ ...edit, point: { ...edit.point, ...changes } })
+  if (p && edit)
     return (
       <>
         <Header title={edit.existing ? 'Изменить место' : 'Своё место'} back={() => locate(null)} />
@@ -167,7 +190,7 @@ export function Favorites({ data, run, busy, back, locate, edit, scope, setScope
             <LocateFixed size={18} />
             {p.lat == null ? 'Указать на карте' : 'Переместить на карте'}
           </button>
-          {p.lat != null && (
+          {p.lat != null && p.lng != null && (
             <small>
               {p.lat.toFixed(6)}, {p.lng.toFixed(6)}
             </small>
@@ -197,10 +220,12 @@ export function Favorites({ data, run, busy, back, locate, edit, scope, setScope
             className="primary"
             disabled={!p.name.trim() || p.lat == null || busy}
             onClick={() => {
+              if (p.lat == null || p.lng == null) return
+              const saved = { ...p, lat: p.lat, lng: p.lng }
               const points = edit.existing
-                ? group.points.map((q) => (q.id === p.id ? p : q))
-                : [...group.points, p]
-              save({ points }, () => go({ ...p, scope, custom: true }))
+                ? group.points.map((q) => (q.id === p.id ? saved : q))
+                : [...group.points, saved]
+              save({ points }, () => go({ ...saved, scope, custom: true }))
             }}
           >
             <Check />
@@ -299,7 +324,7 @@ export function Favorites({ data, run, busy, back, locate, edit, scope, setScope
               onClick={(e) => {
                 setName(n)
                 setRenaming(n)
-                e.currentTarget.closest('.scroll').querySelector('input').focus()
+                e.currentTarget.closest('.scroll')?.querySelector('input')?.focus()
               }}
             >
               <span>{n}</span>
@@ -333,6 +358,17 @@ export function PlaceMenu({
   missions,
   show,
   enterHome,
+}: {
+  point: Place
+  update: (p: Place) => void
+  back: Action
+  busy: boolean
+  picking: boolean
+  usePoint: Action
+  addPoint: Action
+  missions: Mission[]
+  show: (m: Mission) => void
+  enterHome: Action | null
 }) {
   const [rename, setRename] = useState(false)
   const p = point

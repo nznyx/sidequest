@@ -1,9 +1,32 @@
+import type { Box, Furniture, Opening, Room } from './types.ts'
+type UpdateRoom = (patch: Partial<Room>, drag?: boolean) => void
+type Unproject = (event: React.PointerEvent) => number[]
+export interface WallProps {
+  room: Room
+  edge: number
+  setEdge: (edge: number) => void
+  update: UpdateRoom
+}
 import React, { useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { along, footprint, length, simpleRing } from '../server/geometry.js'
+import { along, footprint, length, simpleRing } from '../server/geometry.ts'
 
-export function Numeric({ label, value, onChange, min, max, step = 0.1 }) {
-  const [draft, setDraft] = useState(null)
+export function Numeric({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  step = 0.1,
+}: {
+  label: string
+  value: number
+  onChange: (value: number) => void
+  min: number
+  max: number
+  step?: number
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
   return (
     <label>
       {label}
@@ -25,13 +48,14 @@ export function Numeric({ label, value, onChange, min, max, step = 0.1 }) {
   )
 }
 
-const precision = (n) => Number(n.toFixed(6))
-const edgeLength = (ring, i) => length(ring[i], ring[(i + 1) % ring.length])
-const kinds = { passage: 'Проход', window: 'Окно', railing: 'Перила' }
+const precision = (n: number) => Number(n.toFixed(6))
+const edgeLength = (ring: number[][], i: number) => length(ring[i], ring[(i + 1) % ring.length])
+const kinds: Record<string, string> = { passage: 'Проход', window: 'Окно', railing: 'Перила' }
 
-export function rotate(item, isObject) {
+export function rotate(item: Room | Furniture, isObject: boolean): Partial<Room & Furniture> {
   const size = { w: item.h, h: item.w }
-  if (isObject) return { ...size, rotation: ((item.rotation || 0) + 90) % 360 }
+  if (isObject || !('objects' in item))
+    return { ...size, rotation: ((('rotation' in item && item.rotation) || 0) + 90) % 360 }
   return {
     ...size,
     ...(item.outline && { outline: item.outline.map(([x, y]) => [precision(item.h - y), x]) }),
@@ -46,8 +70,8 @@ export function rotate(item, isObject) {
   }
 }
 
-export function resize(item, key, value) {
-  const patch = { [key]: value }
+export function resize(item: Box, key: keyof Pick<Box, 'x' | 'y' | 'w' | 'h'>, value: number) {
+  const patch: Partial<Box> = { [key]: value }
   if (!item.outline || !['w', 'h'].includes(key)) return patch
   const axis = key === 'w' ? 0 : 1
   patch.outline = item.outline.map((p) =>
@@ -57,7 +81,7 @@ export function resize(item, key, value) {
 }
 
 // Rebase a moved corner without moving the other walls or their furniture.
-function reshape(room, ring, holes, update) {
+function reshape(room: Room, ring: number[][], holes: Opening[] | undefined, update: UpdateRoom) {
   if (!simpleRing(ring)) return
   const xs = ring.map((p) => p[0]),
     ys = ring.map((p) => p[1])
@@ -81,14 +105,20 @@ function reshape(room, ring, holes, update) {
   })
 }
 
-function moveCorner(room, i, point, update) {
+function moveCorner(room: Room, i: number, point: number[], update: UpdateRoom) {
   const ring = footprint(room)
   ring[i] = point
   reshape(room, ring, room.openings, update)
 }
 
-export function WallGuide({ room, edge, setEdge, update, toLocal }) {
-  const drag = useRef()
+export function WallGuide({
+  room,
+  edge,
+  setEdge,
+  update,
+  toLocal,
+}: WallProps & { toLocal: () => Unproject }) {
+  const drag = useRef<{ id: number; unproject: Unproject; moved?: boolean } | null>(null)
   const ring = footprint(room)
   return (
     <g data-wall="" pointerEvents="all" strokeLinecap="round">
@@ -130,7 +160,7 @@ export function WallGuide({ room, edge, setEdge, update, toLocal }) {
             const d = drag.current
             if (!d || d.id !== e.pointerId) return
             const [a, b] = d.unproject(e)
-            const snap = (n) => Math.min(100, Math.max(0, Math.round(n * 20) / 20))
+            const snap = (n: number) => Math.min(100, Math.max(0, Math.round(n * 20) / 20))
             const point = [snap(a), snap(b)]
             if (point[0] === x && point[1] === y) return
             moveCorner(room, i, point, (patch) => {
@@ -145,7 +175,7 @@ export function WallGuide({ room, edge, setEdge, update, toLocal }) {
   )
 }
 
-export function WallEditor({ room, edge, setEdge, update }) {
+export function WallEditor({ room, edge, setEdge, update }: WallProps) {
   const ring = footprint(room),
     holes = room.openings || []
   const [x, y] = ring[edge],
@@ -184,7 +214,10 @@ export function WallEditor({ room, edge, setEdge, update }) {
     [0, 0],
   )
   function insert() {
-    const width = Math.min(space, { passage: 0.85, window: 1.4, railing: space }[type])
+    const width = Math.min(
+      space,
+      ({ passage: 0.85, window: 1.4, railing: space } as Record<string, number>)[type],
+    )
     update({
       openings: [
         ...holes,
@@ -251,7 +284,8 @@ export function WallEditor({ room, edge, setEdge, update }) {
       </small>
       {holes.map((hole, i) => {
         if (hole.edge !== edge) return null
-        const edit = (patch) => update({ openings: holes.map((h) => (h === hole ? { ...h, ...patch } : h)) })
+        const edit = (patch: Partial<Opening>) =>
+          update({ openings: holes.map((h) => (h === hole ? { ...h, ...patch } : h)) })
         return (
           <div key={edge + '-' + i} className="opening">
             <div className="planButtons">

@@ -1,4 +1,5 @@
-import { check, place } from './validation.js'
+import type { Selection, Box, NamedBox, Furniture, Opening, Room, Plan } from '../src/types.ts'
+import { check, place } from './validation.ts'
 import {
   cutsOnWall,
   fitsRoom,
@@ -8,10 +9,10 @@ import {
   outline,
   roomsOverlap,
   simpleRing,
-} from './geometry.js'
+} from './geometry.ts'
 
 // All dimensions are in metres. Objects use coordinates relative to their room.
-export const furniture = {
+export const furniture: Record<string, [string, number, number, number, string?]> = {
   sink: ['Раковина', 0.8, 0.6, 0.88, 'Помыть посуду'],
   stove: ['Плита', 0.6, 0.6, 0.9],
   table: ['Стол', 1.5, 0.85, 0.75],
@@ -52,20 +53,20 @@ export const furniture = {
   other: ['Предмет', 0.8, 0.8, 0.65],
 }
 // A mission can be attached to a room or to an object with a specific action.
-export const actionFor = (object) => object && furniture[object.type][4]
+export const actionFor = (object?: Furniture | null) => object && furniture[object.type][4]
 
-function between(value, min, max, label) {
+function between(value: number, min: number, max: number, label: string) {
   check(Number.isFinite(value) && value >= min && value <= max, label + ' от ' + min + ' до ' + max + '.')
   return value
 }
-function list(value, limit, label, min = 0) {
+function list<T>(value: T[], limit: number, label: string, min = 0) {
   check(
     Array.isArray(value) && value.length >= min && value.length <= limit,
     label + ' от ' + min + ' до ' + limit + '.',
   )
   return value
 }
-function box(item, ids) {
+function box(item: NamedBox, ids: Set<string>) {
   check(
     typeof item?.id === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(item.id) && !ids.has(item.id),
     'У каждой комнаты и предмета должен быть уникальный id.',
@@ -84,7 +85,7 @@ function box(item, ids) {
     h: between(item.h, 0.1, 100, 'Глубина'),
   }
 }
-function walls(room, item) {
+function walls(room: NamedBox & { openings?: Opening[] }, item: Room) {
   if (item.outline !== undefined) {
     const ring = list(item.outline, 48, 'Вершин в контуре', 3).map((p) => {
       list(p, 2, 'Координат вершины', 2)
@@ -116,15 +117,15 @@ function walls(room, item) {
   }
 }
 
-export function normalizePlan(value) {
+export function normalizePlan(value: Plan): Plan {
   check(value?.schema === 1, 'Нужна планировка формата Sidequest с полем schema = 1.')
   const floorHeight = between(value.floorHeight, 2, 6, 'Высота этажа, м')
-  const levels = new Set()
+  const levels = new Set<number>()
   const floors = list(value.floors, 10, 'Этажей', 1).map((floor) => {
     const level = between(floor?.level, 1, 160, 'Этаж')
     check(Number.isInteger(level) && !levels.has(level), 'Укажите разные целые номера этажей.')
     levels.add(level)
-    const ids = new Set()
+    const ids = new Set<string>()
     const rooms = list(floor.rooms, 32, 'Комнат на этаже', 1).map((item) => {
       const room = box(item, ids)
       check(
@@ -135,7 +136,7 @@ export function normalizePlan(value) {
       check(Number.isInteger(item.color) && item.color >= 0 && item.color <= 8, 'Неизвестный цвет комнаты.')
       walls(room, item)
       const objects = list(item.objects, 48, 'Предметов в комнате').map((obj) => {
-        const object = box(obj, ids)
+        const object: Omit<Furniture, 'type'> = box(obj, ids)
         check(typeof obj.type === 'string' && Object.hasOwn(furniture, obj.type), 'Неизвестный тип предмета.')
         check(fitsRoom(room, object), '«' + object.name + '» выходит за границы комнаты «' + room.name + '».')
         if (obj.finish !== undefined) {
@@ -183,13 +184,13 @@ export function normalizePlan(value) {
   check(JSON.stringify(plan).length <= 120000, 'Слишком большой план. Уменьшите число объектов.')
   return plan
 }
-export function roomTarget(plan, inside) {
+export function roomTarget(plan?: Plan | null, inside?: Selection | null) {
   const floor = plan?.floors.find((f) => f.level === inside?.level)
   const room = floor?.rooms.find((r) => r.id === inside?.room)
   const object = room?.objects.find((o) => o.id === inside?.object)
   return { floor, room, object }
 }
-export function dimensions(rooms) {
+export function dimensions(rooms: Box[]) {
   return {
     width: Math.max(...rooms.map((r) => r.x + r.w), 1),
     height: Math.max(...rooms.map((r) => r.y + r.h), 1),

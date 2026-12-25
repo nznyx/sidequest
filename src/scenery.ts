@@ -1,17 +1,30 @@
-import { dimensions } from '../server/plan.js'
-import { floorParts } from './interior.js'
-import { rect, side } from '../server/geometry.js'
+import type { Place, Plan, Sky, CityMap } from './types.ts'
+import type {
+  LngLatBounds,
+  FilterSpecification,
+  ExpressionSpecification,
+  GeoJSONSource,
+  MapSourceDataEvent,
+  MapGeoJSONFeature,
+  MapLibreEvent,
+} from 'maplibre-gl'
+import { dimensions } from '../server/plan.ts'
+import { floorParts } from './interior.ts'
+import { rect, side } from '../server/geometry.ts'
 
 const rad = Math.PI / 180
 const mLat = 111320
-const mLng = (lat) => Math.cos(lat * rad) * mLat
-const collection = (features) => ({ type: 'FeatureCollection', features })
-const polygon = (coordinates, properties = {}) => ({
+const mLng = (lat: number) => Math.cos(lat * rad) * mLat
+const collection = (features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({
+  type: 'FeatureCollection',
+  features,
+})
+const polygon = (coordinates: number[][][], properties = {}): GeoJSON.Feature<GeoJSON.Polygon> => ({
   type: 'Feature',
   geometry: { type: 'Polygon', coordinates },
   properties,
 })
-function nearby(bounds, lng, lat, d = 0) {
+function nearby(bounds: LngLatBounds, lng: number, lat: number, d = 0) {
   return (
     lng >= bounds.getWest() - d &&
     lng <= bounds.getEast() + d &&
@@ -19,13 +32,13 @@ function nearby(bounds, lng, lat, d = 0) {
     lat <= bounds.getNorth() + d
   )
 }
-function lamps(map) {
+function lamps(map: CityMap) {
   const bounds = map.getBounds()
   const scale = mLng(map.getCenter().lat)
-  const result = []
-  const seen = new Set()
-  const occupied = new Set()
-  const filter = [
+  const result: GeoJSON.Feature[] = []
+  const seen = new Set<string | number>()
+  const occupied = new Set<string>()
+  const filter: FilterSpecification = [
     'in',
     ['get', 'class'],
     [
@@ -37,6 +50,7 @@ function lamps(map) {
     if (f.properties.brunnel === 'tunnel') continue
     if (f.id && seen.has(f.id)) continue
     if (f.id) seen.add(f.id)
+    if (!('coordinates' in f.geometry)) continue
     const { coordinates, type } = f.geometry
     const wide = ['motorway', 'primary', 'trunk', 'secondary'].includes(f.properties.class)
     for (const line of type === 'LineString'
@@ -68,14 +82,14 @@ function lamps(map) {
   }
   return result
 }
-export function localLighting(map, sky) {
+export function localLighting(map: CityMap, sky: Sky) {
   let dirty = true
   function redraw() {
     if (!dirty || !map.getSource('glow') || !map.isSourceLoaded('city')) return
     dirty = false
     const level = map.getZoom()
     const lit = level >= 13.6 && ['sunset', 'dusk', 'night'].includes(sky.theme)
-    map.getSource('glow').setData(collection(lit ? lamps(map) : []))
+    map.getSource<GeoJSONSource>('glow')!.setData(collection(lit ? lamps(map) : []))
   }
   function move() {
     dirty = true
@@ -89,16 +103,16 @@ export function localLighting(map, sky) {
   }
 }
 
-export const insideFloor = (zoom, active) => zoom >= (active ? 18.1 : 18.4)
+export const insideFloor = (zoom: number, active: boolean) => zoom >= (active ? 18.1 : 18.4)
 
 // Zoom drives the normal reveal. A late tile also needs a time ramp if the
 // camera has already reached street level. Shared IDs span adjacent tiles.
-export function animateBuildings(map) {
+export function animateBuildings(map: CityMap) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {}
-  const seen = new Set()
-  const growing = new Map()
-  let frame
-  function tick(now) {
+  const seen = new Set<string | number>()
+  const growing = new Map<string | number, number>()
+  let frame: number | null
+  function tick(now: number) {
     frame = null
     for (const [id, start] of growing) {
       const feature = { source: 'city', sourceLayer: 'building', id }
@@ -112,14 +126,14 @@ export function animateBuildings(map) {
     }
     if (growing.size) frame = requestAnimationFrame(tick)
   }
-  function loaded({ sourceId, tile }) {
+  function loaded({ sourceId, tile }: MapSourceDataEvent) {
     if (sourceId !== 'city' || tile?.state !== 'loaded' || tile.tileID.canonical.z !== 14) return
-    const buildings = []
+    const buildings: MapGeoJSONFeature[] = []
     tile.querySourceFeatures(buildings, { sourceLayer: 'building' })
     const now = performance.now()
     for (const { id } of buildings) {
       if (id == null || seen.has(id)) continue
-      if (seen.size >= 8192) seen.delete(seen.values().next().value)
+      if (seen.size >= 8192) seen.delete(seen.values().next().value!)
       seen.add(id)
       if (map.getZoom() <= 14) continue
       growing.set(id, now)
@@ -130,16 +144,16 @@ export function animateBuildings(map) {
   map.on('sourcedata', loaded)
   return () => {
     map.off('sourcedata', loaded)
-    cancelAnimationFrame(frame)
+    if (frame) cancelAnimationFrame(frame)
   }
 }
 
-export function projectPlan(home, plan) {
+export function projectPlan(home: Place, plan: Plan) {
   const { width, height } = dimensions(plan.floors.flatMap((f) => f.rooms))
   const a = plan.angle * rad,
     c = Math.cos(a),
     s = Math.sin(a)
-  return (x = width / 2, y = height / 2) => {
+  return (x = width / 2, y = height / 2): [number, number] => {
     const dx = x - width / 2,
       dy = y - height / 2
     return [
@@ -149,23 +163,23 @@ export function projectPlan(home, plan) {
   }
 }
 
-export function floorPlacement(plan, level) {
+export function floorPlacement(plan: Plan, level: number | undefined) {
   const floor = plan.floors.find((f) => f.level === level) || plan.floors[0]
   const elevation = (floor.level - 1) * plan.floorHeight
-  return { floor, elevation, altitude: (z) => elevation + z }
+  return { floor, elevation, altitude: (z: number) => elevation + z }
 }
 
 // Evaluate in the camera update itself, never jump the camera after moveend.
 // Ease back down at street scale and when panning away from the building.
-export function cameraElevation(zoom, distance, height) {
-  function ramp(t) {
+export function cameraElevation(zoom: number, distance: number, height: number) {
+  function ramp(t: number) {
     t = Math.max(0, Math.min(1, t))
     return t * t * (3 - 2 * t)
   }
   return height * ramp((zoom - 16.8) / 1.6) * ramp((190 - distance) / 90)
 }
 
-export function interiorFeatures(home, plan, level, editing = false) {
+export function interiorFeatures(home: Place, plan: Plan, level: number | undefined, editing = false) {
   const { floor, altitude } = floorPlacement(plan, level)
   const project = projectPlan(home, plan)
   const features = floorParts(floor, plan.floorHeight, editing).map(
@@ -186,22 +200,23 @@ export function interiorFeatures(home, plan, level, editing = false) {
 
 // A tile may batch several separate buildings in one MultiPolygon. Slice only
 // the component under the home, keeping its courtyards and its neighbours.
-export function buildingSection(features, center, elevation) {
+export function buildingSection(features: GeoJSON.Feature[], center: number[], elevation: number) {
   const scale = mLng(center[1])
-  const local = ([lng, lat]) => [(lng - center[0]) * scale, (lat - center[1]) * mLat]
-  const point = ([x, y]) => [center[0] + x / scale, center[1] + y / mLat]
-  const result = []
+  const local = ([lng, lat]: number[]) => [(lng - center[0]) * scale, (lat - center[1]) * mLat]
+  const point = ([x, y]: number[]) => [center[0] + x / scale, center[1] + y / mLat]
+  const result: GeoJSON.Feature[] = []
   let found = false
   for (const { geometry, properties } of features) {
+    if (geometry.type !== 'MultiPolygon' && geometry.type !== 'Polygon') continue
     const buildings = geometry.type === 'MultiPolygon' ? geometry.coordinates : [geometry.coordinates]
     for (const rings of buildings) {
       const metric = rings.map((ring) => ring.slice(0, -1).map(local))
       if (side(metric[0], [0, 0]) < 0 || metric.slice(1).some((hole) => side(hole, [0, 0]) >= 0)) {
         result.push(
           polygon(rings, {
-            base: properties.render_min_height || 0,
-            height: properties.render_height || 6,
-            render_height: properties.render_height || 6,
+            base: properties?.render_min_height || 0,
+            height: properties?.render_height || 6,
+            render_height: properties?.render_height || 6,
           }),
         )
         continue
@@ -238,10 +253,15 @@ export function buildingSection(features, center, elevation) {
   return found ? result : []
 }
 
-export function showBuilding(map, home, plan, level) {
-  const visible = ['!=', ['get', 'hide_3d'], true]
-  const base = map.getSource('buildingSection')
-  function labels(opacity) {
+export function showBuilding(
+  map: CityMap,
+  home: Place | undefined,
+  plan: Plan | null | undefined,
+  level: number | undefined,
+) {
+  const visible: FilterSpecification = ['!=', ['get', 'hide_3d'], true]
+  const base = map.getSource<GeoJSONSource>('buildingSection')!
+  function labels(opacity: number | unknown[]) {
     for (const id of ['number', 'street', 'venues']) map.setPaintProperty(id, 'text-opacity', opacity)
     map.setPaintProperty('venues', 'icon-opacity', opacity)
   }
@@ -254,8 +274,8 @@ export function showBuilding(map, home, plan, level) {
   }
   const project = projectPlan(home, plan)
   const center = project()
-  const distance = ['distance', { type: 'Point', coordinates: center }]
-  const match = ['all', visible, ['<=', distance, 0.25]]
+  const distance: ExpressionSpecification = ['distance', { type: 'Point', coordinates: center }]
+  const match: FilterSpecification = ['all', visible, ['<=', distance, 0.25]]
   const { width, height } = dimensions(plan.floors.flatMap((f) => f.rooms))
   const { elevation } = floorPlacement(plan, level)
   map.setFilter('towers', ['all', visible, ['>', distance, 0.25]])
@@ -273,8 +293,8 @@ export function showBuilding(map, home, plan, level) {
     map.off('sourcedata', read)
     map.off('moveend', read)
   }
-  function read(e) {
-    if (e?.sourceId && (e.sourceId !== 'city' || !e.tile)) return false
+  function read(e?: MapSourceDataEvent | MapLibreEvent) {
+    if (e && 'sourceId' in e && e.sourceId && (e.sourceId !== 'city' || !e.tile)) return false
     if (map.getZoom() < 14 || !map.getBounds().contains(center)) return false
     const buildings = map.querySourceFeatures('city', { sourceLayer: 'building', filter: match })
     const cut = buildingSection(buildings, center, elevation)

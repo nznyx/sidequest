@@ -42,13 +42,13 @@ async function setup(t) {
   })
   const send = (path, init) => fetch(server.url + path, { redirect: 'manual', ...init })
   const rpc = (key, body, headers) => send('/mcp', post(body, { authorization: 'Bearer ' + key, ...headers }))
-  async function client(method = 'none') {
+  async function client(method = 'none', registered = redirect_uri) {
     const response = await send(
       '/oauth/register',
       post({
         client_name: '<Test>',
         token_endpoint_auth_method: method,
-        redirect_uris: [redirect_uri],
+        redirect_uris: [registered],
         grant_types: ['authorization_code', 'refresh_token'],
       }),
     )
@@ -121,6 +121,25 @@ async function setup(t) {
   }
   return { send, db, client, page, grant, rpc }
 }
+
+test('Codex may select a loopback port, but the code binds to that exact redirect', async (t) => {
+  const { client, grant } = await setup(t)
+  const c = await client('none', 'http://127.0.0.1/callback')
+  for (const uri of [
+    'http://localhost:4141/callback',
+    redirect_uri + '?extra',
+    redirect_uri + '/other',
+    'http://127.0.0.1:4141/other/../callback',
+    'http://127.0.0.1.example.org:4141/callback',
+  ]) {
+    assert.equal((await c.authorize({ redirect_uri: uri })).status, 400)
+  }
+  const code = await grant(c)
+  assert.equal((await c.token({ ...code, redirect_uri: 'http://127.0.0.1:8080/callback' })).status, 400)
+  assert.equal((await c.token(code)).status, 200)
+  const web = await client('none', issuer + '/callback')
+  assert.equal((await web.authorize({ redirect_uri: issuer + ':8443/callback' })).status, 400)
+})
 
 for (const method of ['none', 'client_secret_basic', 'client_secret_post']) {
   test(

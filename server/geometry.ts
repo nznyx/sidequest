@@ -1,22 +1,25 @@
+import type { Box, Room } from '../src/types.ts'
+type Segment = { start: number[]; end: number[] }
 // Coordinates are in metres, with Y pointing down on the plan.
 const eps = 1e-7
-export const rect = (w, h) => [
+export const rect = (w: number, h: number) => [
   [0, 0],
   [w, 0],
   [w, h],
   [0, h],
 ]
-export const outline = (room) => room.outline || rect(room.w, room.h)
-export const footprint = (room) => outline(room).map(([x, y]) => [room.x + x, room.y + y])
-export const length = ([x, y], [u, v]) => Math.hypot(u - x, v - y)
-export const along = ([x, y], [u, v], t) => [x + (u - x) * t, y + (v - y) * t]
-const next = (ring, i) => ring[(i + 1) % ring.length]
-const cross = ([x, y], [u, v], [a, b]) => (u - x) * (b - y) - (v - y) * (a - x)
-const opposite = (a, b) => (a > eps && b < -eps) || (a < -eps && b > eps)
-const dot = ([x, y], [u, v], [a, b]) => (u - x) * (a - x) + (v - y) * (b - y)
-const onEdge = (a, b, p) => Math.abs(cross(a, b, p)) < eps && dot(p, a, b) <= eps
+export const outline = (room: Box) => room.outline || rect(room.w, room.h)
+export const footprint = (room: Box) => outline(room).map(([x, y]) => [room.x + x, room.y + y])
+export const length = ([x, y]: number[], [u, v]: number[]) => Math.hypot(u - x, v - y)
+export const along = ([x, y]: number[], [u, v]: number[], t: number) => [x + (u - x) * t, y + (v - y) * t]
+const next = (ring: number[][], i: number) => ring[(i + 1) % ring.length]
+const cross = ([x, y]: number[], [u, v]: number[], [a, b]: number[]) => (u - x) * (b - y) - (v - y) * (a - x)
+const opposite = (a: number, b: number) => (a > eps && b < -eps) || (a < -eps && b > eps)
+const dot = ([x, y]: number[], [u, v]: number[], [a, b]: number[]) => (u - x) * (a - x) + (v - y) * (b - y)
+const onEdge = (a: number[], b: number[], p: number[]) =>
+  Math.abs(cross(a, b, p)) < eps && dot(p, a, b) <= eps
 
-export function signedArea(ring) {
+export function signedArea(ring: number[][]) {
   return (
     ring.reduce((sum, [x, y], i) => {
       const [u, v] = next(ring, i)
@@ -25,7 +28,7 @@ export function signedArea(ring) {
   )
 }
 
-export function simpleRing(ring) {
+export function simpleRing(ring: number[][]) {
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i],
       b = next(ring, i)
@@ -42,7 +45,7 @@ export function simpleRing(ring) {
 }
 
 // Inside = 1, boundary = 0, outside = -1.
-export function side(ring, p) {
+export function side(ring: number[][], p: number[]) {
   const [x, y] = p
   let inside = false
   for (let i = 0; i < ring.length; i++) {
@@ -56,7 +59,7 @@ export function side(ring, p) {
 
 // Split a wall at vertices of the other polygon. This also handles a notch
 // whose two tips lie exactly on the same edge of a piece of furniture.
-function hasEdgeOnSide(ring, other, wanted) {
+function hasEdgeOnSide(ring: number[][], other: number[][], wanted: number) {
   if (ring.some((p) => side(other, p) === wanted)) return true
   const sameWinding = signedArea(ring) * signedArea(other) > 0
   return ring.some((a, i) => {
@@ -83,7 +86,7 @@ function hasEdgeOnSide(ring, other, wanted) {
   })
 }
 
-export function roomsOverlap(a, b) {
+export function roomsOverlap(a: Box, b: Box) {
   if (a.x + a.w <= b.x + eps || b.x + b.w <= a.x + eps || a.y + a.h <= b.y + eps || b.y + b.h <= a.y + eps)
     return false
   if (!a.outline && !b.outline) return true
@@ -92,12 +95,12 @@ export function roomsOverlap(a, b) {
   return hasEdgeOnSide(left, right, 1) || hasEdgeOnSide(right, left, 1)
 }
 
-export function fitsRoom(room, obj) {
+export function fitsRoom(room: Box, obj: Box) {
   if (obj.x < 0 || obj.y < 0 || obj.x + obj.w > room.w + eps || obj.y + obj.h > room.h + eps) return false
   return !room.outline || !hasEdgeOnSide(footprint(obj), room.outline, -1)
 }
 
-export function roomCenter(room) {
+export function roomCenter(room: Box) {
   const ring = outline(room)
   const center = [room.w / 2, room.h / 2]
   if (side(ring, center) === 1) return center
@@ -109,7 +112,7 @@ export function roomCenter(room) {
     const dy = ys[j] - ys[j - 1]
     if (dy < eps) continue
     const y = ys[j] - dy / 2,
-      xs = []
+      xs: number[] = []
     ring.forEach((a, i) => {
       const b = next(ring, i)
       if (a[1] > y !== b[1] > y) xs.push(along(a, b, (y - a[1]) / (b[1] - a[1]))[0])
@@ -126,7 +129,7 @@ export function roomCenter(room) {
   return point
 }
 
-export function openings(rooms) {
+export function openings(rooms: Room[]) {
   return rooms.flatMap((room) => {
     const ring = footprint(room)
     return (room.openings || []).map((opening) => {
@@ -140,7 +143,7 @@ export function openings(rooms) {
 }
 
 // Return distances along a wall, including cut-outs owned by a neighbouring room.
-export function cutsOnWall(a, b, holes) {
+export function cutsOnWall(a: number[], b: number[], holes: Segment[]) {
   const n = length(a, b)
   const cuts = []
   for (const { start, end } of holes) {

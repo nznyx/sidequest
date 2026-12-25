@@ -1,4 +1,5 @@
-import React from 'react'
+import type { Selection, Furniture, Room, FloorPlan, Part } from './types.ts'
+type Projected = Part & { topFace: number[][]; bottomFace: number[][] }
 import {
   Armchair,
   createLucideIcon,
@@ -29,8 +30,8 @@ import {
   Table2,
   WashingMachine,
 } from 'lucide-react'
-import { types } from './shared.jsx'
-import { floorParts, floorTargets, planCamera } from './interior.js'
+import { types } from './shared.tsx'
+import { floorParts, floorTargets, planCamera } from './interior.ts'
 
 const Vacuum = createLucideIcon('Vacuum', [
   ['path', { key: 'foot', d: 'M2 21h12l-2-4H4z' }],
@@ -45,7 +46,7 @@ const Printer3D = createLucideIcon('Printer3D', [
   ['path', { key: 'head', d: 'M9 6h6v5l-3 3-3-3z' }],
 ])
 
-const icons = {
+const icons: Record<string, typeof House> = {
   bath: Bath,
   bed: BedDouble,
   chair: Armchair,
@@ -88,9 +89,9 @@ const icons = {
 const focus = '#ffffff'
 const mission = 'var(--home-mission)'
 const ink = '#161a25'
-const points = (list) => list.map(([x, y]) => x.toFixed(4) + ',' + y.toFixed(4)).join(' ')
+const points = (list: number[][]) => list.map(([x, y]) => x.toFixed(4) + ',' + y.toFixed(4)).join(' ')
 
-function shade(color, factor, selected = false) {
+function shade(color: string, factor: number, selected = false) {
   const n = parseInt(color.slice(1), 16)
   const tint = parseInt(focus.slice(1), 16)
   const channels = [16, 8, 0].map((s) => {
@@ -101,7 +102,7 @@ function shade(color, factor, selected = false) {
 }
 
 // Draw the visible faces of a solid. No textures or cast shadows.
-function Solid({ part, highlight }) {
+function Solid({ part, highlight }: { part: Projected; highlight: boolean }) {
   const { topFace, bottomFace, base, object, color } = part
   return (
     <g>
@@ -132,12 +133,32 @@ function Solid({ part, highlight }) {
   )
 }
 
-export function FloorIcon({ kind, category, ...props }) {
-  const Icon = kind ? icons[kind] || Box : types[category]?.icon || House
+export function FloorIcon({
+  kind,
+  category,
+  ...props
+}: import('lucide-react').LucideProps & { kind?: string; category?: string }) {
+  const Icon = kind ? icons[kind] || Box : types[category || '']?.icon || House
   return <Icon {...props} />
 }
 
-export function FloorMarker({ x = 0, y = 0, kind, category, selected, count, size = 24 }) {
+export function FloorMarker({
+  x = 0,
+  y = 0,
+  kind,
+  category,
+  selected,
+  count = 0,
+  size = 24,
+}: {
+  x?: number
+  y?: number
+  kind?: string
+  category?: string
+  selected?: boolean
+  count?: number
+  size?: number
+}) {
   const active = selected || count > 0
   return (
     <g transform={`translate(${x} ${y}) scale(${size / 24})`} aria-hidden="true">
@@ -200,13 +221,15 @@ export function FloorMarker({ x = 0, y = 0, kind, category, selected, count, siz
 
 // Compare solids only when their projected rectangles meet. A separated
 // vertical interval decides stacks, the camera decides side-by-side pieces.
-function ordered(items, camera) {
+function ordered<T extends ReturnType<typeof bounds>>(input: T[], camera: ReturnType<typeof planCamera>) {
+  type Entry = T & { depth: number; behind: Entry[]; visited?: boolean }
   const horizontal = camera.depth(1, 0),
     vertical = camera.depth(0, 1)
-  for (const a of items) {
-    a.behind = []
-    a.depth = camera.depth(a.minX + a.maxX, a.minY + a.maxY) / 2
-  }
+  const items = input.map<Entry>((a) => ({
+    ...a,
+    behind: [],
+    depth: camera.depth(a.minX + a.maxX, a.minY + a.maxY) / 2,
+  }))
   items.sort((a, b) => a.depth - b.depth || a.base - b.base)
   for (let i = 0; i < items.length; i++) {
     const a = items[i]
@@ -225,8 +248,8 @@ function ordered(items, camera) {
       else a.behind.push(b)
     }
   }
-  const sorted = []
-  function visit(item) {
+  const sorted: T[] = []
+  function visit(item: Entry) {
     if (item.visited) return
     item.visited = true
     item.behind.forEach(visit)
@@ -236,7 +259,7 @@ function ordered(items, camera) {
   return sorted
 }
 
-function bounds(parts) {
+function bounds(parts: Projected[]) {
   let left = Infinity,
     top = Infinity,
     right = -Infinity,
@@ -268,22 +291,31 @@ function bounds(parts) {
 
 // A static axonometric view for the notification JPEG. The app itself
 // always uses the live extruded map, including when editing.
-export function Floor({ floor, floorHeight = 3, selection }) {
+export function Floor({
+  floor,
+  floorHeight = 3,
+  selection,
+}: {
+  floor: FloorPlan
+  floorHeight?: number
+  selection: Selection
+}) {
   const camera = planCamera()
   const { project } = camera
-  const parts = floorParts(floor, floorHeight)
-  const groups = new Map()
+  const parts = floorParts(floor, floorHeight).map<Projected>((part) => ({
+    ...part,
+    topFace: part.ring.map(([x, y]) => project(x, y, part.top)),
+    bottomFace: part.ring.map(([x, y]) => project(x, y, part.base)),
+  }))
+  const groups = new Map<object, { room: Room; object?: Furniture; parts: Projected[]; wall: boolean }>()
   for (const part of parts) {
-    const { room, object, base, ring } = part
-    part.topFace = ring.map(([x, y]) => project(x, y, part.top))
-    part.bottomFace = ring.map(([x, y]) => project(x, y, base))
+    const { room, object, base } = part
     const key = object || (base === 0 ? room : part)
     if (!groups.has(key)) groups.set(key, { room, object, parts: [], wall: !object && base !== 0 })
-    groups.get(key).parts.push(part)
+    groups.get(key)!.parts.push(part)
   }
-  const items = [...groups.values()]
+  const items = [...groups.values()].map((group) => ({ ...group, ...bounds(group.parts) }))
   for (const group of items) {
-    Object.assign(group, bounds(group.parts))
     if (group.parts.length > 1)
       group.parts = ordered(
         group.parts.map((part) => ({ ...bounds([part]), part })),

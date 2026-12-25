@@ -50,6 +50,36 @@ fn redirect_uri(v: &V) -> bool {
             .query_pairs()
             .any(|(k, _)| matches!(k.as_ref(), "code" | "iss" | "state" | "error"))
 }
+// RFC 8252 §7.3. Keep the original path and query byte-for-byte, including escapes.
+fn loopback(uri: &str) -> Option<(&str, &str)> {
+    let rest = uri.strip_prefix("http://")?;
+    let boundary = rest.find(['/', '?']).unwrap_or(rest.len());
+    let (authority, suffix) = rest.split_at(boundary);
+    for host in ["127.0.0.1", "[::1]", "localhost"] {
+        if authority == host
+            || authority
+                .strip_prefix(host)
+                .and_then(|p| p.strip_prefix(':'))
+                .is_some_and(|p| {
+                    p.bytes().all(|c| c.is_ascii_digit()) && p.parse::<u16>().is_ok_and(|n| n > 0)
+                })
+        {
+            return Some((host, suffix));
+        }
+    }
+    None
+}
+
+fn matches_redirect(registered: &[V], requested: &V) -> bool {
+    if registered.contains(requested) {
+        return true;
+    }
+    let Some(target) = loopback(s(requested)) else {
+        return false;
+    };
+    redirect_uri(requested) && registered.iter().any(|r| loopback(s(r)) == Some(target))
+}
+
 fn metadata(b: &V, doc: bool) -> Result<V> {
     let redirects = list(&b["redirect_uris"]);
     require(
@@ -413,7 +443,7 @@ pub fn route(
                 parse(&row["metadata"])?
             };
             require(
-                list(&m["redirect_uris"]).contains(&b["redirect_uri"]),
+                matches_redirect(list(&m["redirect_uris"]), &b["redirect_uri"]),
                 "invalid_redirect_uri",
             )?;
             let selected = scope(&b["scope"])?;

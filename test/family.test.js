@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { openDB, account } from './legacy/db.js'
 import { createMission, editMission, changeMission, listMissions } from './legacy/missions.js'
 import { favorites, saveFavorites, saveLayout, layout } from './legacy/settings.js'
-import { normalizePlan } from '../server/plan.js'
+import { normalizePlan } from '../server/plan.ts'
 import { messenger, notify, telegramUpdates } from './legacy/telegram.js'
 import example from '../server/example.json' with { type: 'json' }
 

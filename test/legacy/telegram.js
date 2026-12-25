@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { observe } from './monitoring.js'
 import { chatReply } from './chat.js'
-import { deadlineText } from '../../server/notification.js'
+import { deadlineText } from '../../server/notification.ts'
 import { changeMission, check, transaction } from './missions.js'
 import { notifications } from './settings.js'
 

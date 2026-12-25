@@ -1,4 +1,5 @@
-import { actionFor } from '../server/plan.js'
+import type { Selection, Mission, HomeMission, Room, FloorPlan, Part } from './types.ts'
+import { actionFor } from '../server/plan.ts'
 
 import {
   along,
@@ -9,22 +10,32 @@ import {
   roomCenter,
   side,
   signedArea,
-} from '../server/geometry.js'
-import { isDecor, model, modelHeight } from './furniture.js'
+} from '../server/geometry.ts'
+import { isDecor, model, modelHeight } from './furniture.ts'
 
 const slab = 0.18
 
 // Scale is relative to fitting the floor in the map viewport.
-const appliances = new Set(['vacuum', 'dryer', 'washer', 'tv', 'coffeeMachine'])
-export function showTarget({ target, kind, selected, tasks }, scale, room) {
+const appliances = new Set<string | undefined>(['vacuum', 'dryer', 'washer', 'tv', 'coffeeMachine'])
+export function showTarget(
+  { target, kind, selected, tasks }: ReturnType<typeof floorTargets>[number],
+  scale: number,
+  room: string | undefined,
+) {
   if (selected || tasks.length) return true
   if (room) return room === target.room
   return scale >= (appliances.has(kind) ? 1.3 : 2.1)
 }
 
-export function floorTargets(floor, height, missions, selection, tasksOnly = false) {
+export function floorTargets(
+  floor: FloorPlan,
+  height: number,
+  missions: Mission[],
+  selection: Selection | null | undefined,
+  tasksOnly = false,
+) {
   const targets = []
-  const jobs = missions.filter((m) => m.inside?.level === floor.level)
+  const jobs = missions.filter((m): m is HomeMission => m.inside?.level === floor.level)
   for (const room of floor.rooms) {
     const [cx, cy] = roomCenter(room)
     const inRoom = selection?.room === room.id
@@ -57,7 +68,7 @@ export function floorTargets(floor, height, missions, selection, tasksOnly = fal
 
 // The camera ray crosses the floor at p, and the plane one metre higher at q.
 // For a tilted view a visible edge can be in front of another object's top.
-export function pickPart(parts, p, q) {
+export function pickPart(parts: Part[], p: number[], q: number[]) {
   const dx = q[0] - p[0],
     dy = q[1] - p[1]
   let nearest = null,
@@ -87,11 +98,20 @@ export function pickPart(parts, p, q) {
 }
 
 // The map and notification images share the same solids.
-export function floorParts(floor, floorHeight, editing = false) {
-  const parts = []
+export function floorParts(floor: FloorPlan, floorHeight: number, editing = false) {
+  const parts: Part[] = []
   const holes = openings(floor.rooms)
-  const occupied = [...holes]
-  function beam(room, a, b, width, low, high, color, kind) {
+  const occupied: { start: number[]; end: number[] }[] = [...holes]
+  function beam(
+    room: Room,
+    a: number[],
+    b: number[],
+    width: number,
+    low: number,
+    high: number,
+    color: string,
+    kind: string,
+  ) {
     const n = length(a, b)
     if (n < 1e-6) return
     const dx = (((b[0] - a[0]) / n) * width) / 2,
@@ -137,7 +157,7 @@ export function floorParts(floor, floorHeight, editing = false) {
   }
   for (const hole of holes) {
     const { room, start, end, type, width } = hole
-    const at = (t) => along(start, end, t)
+    const at = (t: number) => along(start, end, t)
     if (type === 'window') {
       beam(room, start, end, 0.14, 0, 0.18, '#f6f7f8', 'sill')
       beam(room, start, end, 0.064, 0.18, 0.43, '#a0a4aa', 'window')
@@ -158,7 +178,10 @@ export function planCamera() {
   const pitch = (40 * Math.PI) / 180
   const c = Math.cos(angle),
     s = Math.sin(angle)
-  const depth = (x, y) => s * x + c * y
-  const project = (x, y, z = 0) => [c * x - s * y, depth(x, y) * Math.cos(pitch) - z * Math.sin(pitch)]
+  const depth = (x: number, y: number) => s * x + c * y
+  const project = (x: number, y: number, z = 0) => [
+    c * x - s * y,
+    depth(x, y) * Math.cos(pitch) - z * Math.sin(pitch),
+  ]
   return { project, depth }
 }
