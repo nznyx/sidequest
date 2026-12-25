@@ -197,7 +197,7 @@ fn api(app: &App, db: &Db, method: &str, path: &str, h: &HeaderMap, b: &V) -> Re
                     let (id, _) = auth::telegram(&b["data"], &app.token)?;
                     check(one(db,"SELECT id FROM users WHERE (id=?1 AND telegram<>?2) OR (id<>?1 AND telegram=?2)",params![u,id])?.is_null(),409,"Проверьте привязку Telegram.")?;
                     check(
-                        telegram::send(app, id, "Telegram привязан к Sidequest.", None).is_ok(),
+                        telegram::send(app, id, "Telegram привязан к Sidequest.").is_ok(),
                         502,
                         "Нажмите «Старт» в чате с ботом.",
                     )?;

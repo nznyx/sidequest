@@ -95,37 +95,36 @@ pub fn webhook(a: &App, args: &[String]) -> Result<()> {
         Some("delete") => {
             request(a, "deleteWebhook", json!({}), None)?;
         }
-        Some("set") => {
+        Some(action @ ("set" | "menu")) => {
+            if action == "set" {
+                request(
+                    a,
+                    "setWebhook",
+                    json!({"url":url,"secret_token":secret(a),"allowed_updates":["message","callback_query"]}),
+                    None,
+                )?;
+            }
             request(
                 a,
-                "setWebhook",
-                json!({"url":url,"secret_token":secret(a),"allowed_updates":["message","callback_query"]}),
+                "setChatMenuButton",
+                json!({"menu_button":{"type":"web_app","text":"Миссии","web_app":{"url":a.public}}}),
                 None,
             )?;
         }
-        _ => bail!("webhook set | status | delete"),
+        _ => bail!("webhook set | menu | status | delete"),
     }
     Ok(())
 }
-fn keyboard(a: &App, id: Option<i64>, finish: bool) -> V {
-    let url = id
-        .map(|i| format!("{}/?mission={i}", a.public))
-        .unwrap_or_else(|| a.public.clone());
-    let mut keys = vec![
-        json!([{"text":if id.is_some(){"Открыть миссию"}else{"Открыть миссии"},"web_app":{"url":url}}]),
-    ];
-    if finish && let Some(i) = id {
-        keys.push(json!([{"text":"Выполнить миссию","callback_data":format!("finish:{i}")}]))
+fn keyboard(a: &App, id: i64, finish: bool) -> V {
+    let url = format!("{}/?mission={id}", a.public);
+    let mut keys = vec![json!([{"text":"Открыть миссию","web_app":{"url":url}}])];
+    if finish {
+        keys.push(json!([{"text":"Выполнить миссию","callback_data":format!("finish:{id}")}]))
     }
     json!({"inline_keyboard":keys})
 }
-pub fn send(a: &App, chat: i64, msg: &str, id: Option<i64>) -> Result<V> {
-    request(
-        a,
-        "sendMessage",
-        json!({"chat_id":chat,"text":msg,"reply_markup":keyboard(a,id,false)}),
-        None,
-    )
+pub fn send(a: &App, chat: i64, msg: &str) -> Result<V> {
+    request(a, "sendMessage", json!({"chat_id":chat,"text":msg}), None)
 }
 fn action(db: &Db, chat: i64, m: i64, msg: i64) -> Result<()> {
     if msg > 0 {
@@ -210,8 +209,7 @@ pub fn receive(a: &App, b: &V) -> Result<Response> {
             send(
                 a,
                 chat,
-                "Войдите в Sidequest через кнопку ниже. Можно создавать, искать, менять и выполнять миссии. Модель получает диалог, имена, названия мест и до 10 найденных миссий с заметками и списками. Для поиска на карте Photon получает название или адрес и примерный район. Отмена /cancel.",
-                None,
+                "Нажмите «Миссии» рядом с полем ввода, чтобы войти в Sidequest. Можно создавать, искать, менять и выполнять миссии. Модель получает диалог, имена, названия мест и до 10 найденных миссий с заметками и списками. Для поиска на карте Photon получает название или адрес и примерный район. Отмена /cancel.",
             )?;
         }
         return Ok(ok);
@@ -249,7 +247,6 @@ pub fn receive(a: &App, b: &V) -> Result<Response> {
                     a,
                     chat,
                     "Ответьте /sync на исходную карточку активной миссии.",
-                    None,
                 )?;
             }
             db.execute(
@@ -272,7 +269,6 @@ pub fn receive(a: &App, b: &V) -> Result<Response> {
                         a,
                         chat,
                         "Разбираю поручение… Это может занять до пяти минут.",
-                        None,
                     )
                     .ok()
                     .map(|r| n(&r["message_id"]))
@@ -352,7 +348,10 @@ pub(crate) fn deliver(
         if one(db, "SELECT telegram FROM users WHERE id=?", [user])?["telegram"] != chat {
             return Ok(());
         }
-        let payload = json!({"chat_id":chat,"reply_markup":keyboard(a,id,finish)});
+        let mut payload = json!({"chat_id":chat});
+        if let Some(id) = id {
+            payload["reply_markup"] = keyboard(a, id, finish);
+        }
         let message = send_card(&mut send, payload, &part["text"], photo, progress)?;
         progress = 0;
         tx(db, || {
@@ -533,7 +532,7 @@ pub(crate) fn notify_with(a: &App, send: &mut Sender) -> Result<()> {
             continue;
         }
         contacted.insert(chat);
-        let payload = json!({"chat_id":chat,"reply_markup":keyboard(a,Some(id),true)});
+        let payload = json!({"chat_id":chat,"reply_markup":keyboard(a,id,true)});
         let mut reply = None;
         if remind && let Some(mid) = target["message_id"].as_i64() {
             let mut p = payload.clone();
@@ -588,7 +587,7 @@ pub(crate) fn notify_with(a: &App, send: &mut Sender) -> Result<()> {
         let mut forget = done;
         if done || settings::prefs(&db, n(&row["assignee"]))?["missions"] == true {
             let (t, entities) = card(a, &parse(&row["details"])?, s(&row["name"]), false, done);
-            let mut b = json!({"chat_id":row["chat"],"message_id":row["message_id"],"reply_markup":keyboard(a,Some(id),!done)});
+            let mut b = json!({"chat_id":row["chat"],"message_id":row["message_id"],"reply_markup":keyboard(a,id,!done)});
             let preview = preview::load(a, &db, id, n(&row["version"]))?;
             if one(
                 &db,
@@ -632,7 +631,7 @@ pub(crate) fn notify_with(a: &App, send: &mut Sender) -> Result<()> {
         "SELECT t.* FROM telegram_actions t JOIN missions m ON t.mission=m.id LEFT JOIN users u ON u.telegram=t.chat WHERE m.finished IS NOT NULL OR (u.id<>m.assignee AND NOT (m.author=u.id AND json_extract(m.details,'$.together')))",
         [],
     )? {
-        let b = json!({"chat_id":r["chat"],"message_id":r["message_id"],"reply_markup":keyboard(a,r["mission"].as_i64(),false)});
+        let b = json!({"chat_id":r["chat"],"message_id":r["message_id"],"reply_markup":keyboard(a,n(&r["mission"]),false)});
         if let Err(e) = send("editMessageReplyMarkup", b, None)
             && !e
                 .downcast_ref::<Fault>()

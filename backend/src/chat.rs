@@ -1238,6 +1238,26 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn chat_replies_without_a_mission_have_no_inline_buttons() -> Result<()> {
+        let (_dir, a, db) = fixture();
+        for (update, progress, method) in [(1, 0, "sendMessage"), (2, 42, "editMessageText")] {
+            record(&db, 1, update, "Куда именно?", None)?;
+            let reply = one(&db, "SELECT * FROM telegram_replies WHERE id=?", [update])?;
+            let mut sent = false;
+            telegram::deliver(&a, &db, 77, &reply, progress, |op, body, photo| {
+                assert_eq!(op, method);
+                assert_eq!(body["text"], reply["text"]);
+                assert!(body.get("reply_markup").is_none());
+                assert!(photo.is_none());
+                sent = true;
+                Ok(json!({"message_id":42}))
+            })?;
+            assert!(sent);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn chat_photo_rejected_falls_back_to_text_with_keyboard() -> Result<()> {
         let (_dir, a, db) = fixture();
         let create = call(
