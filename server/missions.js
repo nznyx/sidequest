@@ -95,14 +95,21 @@ export function createMission(db, author, body, now = Date.now(), bot = true) {
   })
 }
 
-export function editMission(db, author, body, now = Date.now(), bot = true) {
+export function editMission(db, user, body, now = Date.now(), bot = true) {
   const { id, version, assignee } = body
   check(Number.isSafeInteger(id) && Number.isSafeInteger(version))
   transaction(db, () => {
     const row = db.prepare('SELECT * FROM missions WHERE id=?').get(id)
     check(row, 'Миссия не найдена.', 404)
-    check(row.author === author, 'Изменить миссию может только автор.', 403)
+    check(db.prepare('SELECT 1 FROM users WHERE id=?').get(user), 'Войдите снова.', 401)
+    const author = row.author
     check(!row.finished && row.version === version, 'Миссия изменилась. Откройте её заново.', 409)
+    if (user !== author && row.assignee === author && assignee !== author)
+      check(
+        !db.prepare('SELECT 1 FROM photos WHERE mission=? UNION ALL SELECT 1 FROM documents WHERE mission=?').get(id, id),
+        'У миссии есть личные вложения. Только автор может сменить исполнителя.',
+        403,
+      )
     const previous = JSON.parse(row.details)
     const { details, reminder } = missionFields(db, author, body, now, bot, previous)
     const sameSchedule = previous.due === details.due && previous.lead === details.lead
@@ -171,16 +178,20 @@ function decodePhoto(encoded) {
   return png
 }
 
+function editFiles(db, user, id, version) {
+  const changed = db
+    .prepare(
+      'UPDATE missions SET version=version+1 WHERE id=? AND (author=? OR assignee=?) AND version=? AND finished IS NULL',
+    )
+    .run(id, user, user, version).changes
+  check(changed, 'Вложение недоступно или миссия изменилась. Обновите список.', 409)
+}
+
 export function updatePhoto(db, user, { id, version, photo }) {
   check(Number.isSafeInteger(id) && Number.isSafeInteger(version))
   const png = photo === null ? null : decodePhoto(photo)
   transaction(db, () => {
-    const changed = db
-      .prepare(
-        'UPDATE missions SET version=version+1 WHERE id=? AND author=? AND version=? AND finished IS NULL',
-      )
-      .run(id, user, version).changes
-    check(changed, 'Вложение может менять только автор активной миссии. Обновите список.', 409)
+    editFiles(db, user, id, version)
     if (png) db.prepare('INSERT OR REPLACE INTO photos VALUES (?,?)').run(id, png)
     else db.prepare('DELETE FROM photos WHERE mission=?').run(id)
   })
@@ -289,12 +300,7 @@ function addDocument(db, id, doc) {
 export function changeDocument(db, user, { id, version, add, remove }) {
   check(Number.isSafeInteger(id) && Number.isSafeInteger(version))
   transaction(db, () => {
-    const changed = db
-      .prepare(
-        'UPDATE missions SET version=version+1 WHERE id=? AND author=? AND version=? AND finished IS NULL',
-      )
-      .run(id, user, version).changes
-    check(changed, 'Вложение может менять только автор активной миссии. Обновите список.', 409)
+    editFiles(db, user, id, version)
     if (add) {
       check(
         db.prepare('SELECT count(*) AS n FROM documents WHERE mission=?').get(id).n < 3,

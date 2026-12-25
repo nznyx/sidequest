@@ -494,7 +494,13 @@ export function City({
         const term = clean(searchTerm(q))
         if (!term) return []
         function collect(p) {
-          if (!p || (!clean(p.name + ' ' + (p.address || '')).includes(term) && brand(p.name) !== brand(q)))
+          if (!p) return
+          const byCategory = term === 'аптека' && p.preset === 'pharmacy'
+          if (
+            !byCategory &&
+            !clean(p.name + ' ' + (p.address || '')).includes(term) &&
+            brand(p.name) !== brand(q)
+          )
             return
           const d = m.getCenter().distanceTo(p)
           const key = coordinates(p) + p.name
@@ -512,7 +518,8 @@ export function City({
         for (const p of control.current.nearbyPoints || []) collect(p)
         for (const f of m.querySourceFeatures('city', { sourceLayer: 'poi' })) {
           const name = f.properties['name:ru'] || f.properties.name || ''
-          if (clean(name).includes(term) || brand(name) === brand(q)) collect(fromFeature(f))
+          if (term === 'аптека' || clean(name).includes(term) || brand(name) === brand(q))
+            collect(fromFeature(f))
         }
         return [...found.values()]
           .sort((a, b) => Number(!!b.custom) - Number(!!a.custom) || a.d - b.d)
@@ -788,20 +795,10 @@ export function SearchBox({ control, onPlace }) {
       if (controller.signal.aborted) return
       const combined = places.map((p) => ({ ...p, icon: glyph(p) }))
       setResults([
-        ...local.filter((p) => p.custom),
+        ...local,
         ...combined.filter(
           (p) =>
             !local.some(
-              (q) =>
-                q.custom &&
-                brand(p.name) === brand(q.name) &&
-                Math.hypot((q.lng - p.lng) * 0.5, q.lat - p.lat) < 0.0003,
-            ),
-        ),
-        ...local.filter(
-          (p) =>
-            !p.custom &&
-            !places.some(
               (q) =>
                 brand(p.name) === brand(q.name) && Math.hypot((q.lng - p.lng) * 0.5, q.lat - p.lat) < 0.0003,
             ),

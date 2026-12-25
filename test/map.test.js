@@ -22,6 +22,9 @@ test('Use the same mission preset for tile and Photon kinds, excluding Ozon ATMs
   assert.equal(preset('atm', 'Ozon Банк'), 'other')
   assert.equal(preset('post', 'СДЭК', 'post_office'), 'parcel')
   assert.equal(preset('pharmacy', 'Аптека'), 'pharmacy')
+  assert.equal(preset('pharmacy', 'Магнит Аптека'), 'pharmacy')
+  assert.equal(searchTerm('аптека столлички'), 'Столички')
+  assert.equal(brand('Столичка'), brand('Столички'))
   assert.equal(preset('restaurant'), 'food')
   assert.equal(preset('cinema'), 'date')
   assert.equal(preset('park'), 'walk')
@@ -274,6 +277,7 @@ test('Important symbols fade before normal venues at the same scale', () => {
   const important = style.layers.find((l) => l.id === 'priority')
   const regular = style.layers.find((l) => l.id === 'venues')
   assert.ok(important.minzoom < regular.minzoom)
+  assert.equal(regular.layout['text-optional'], true)
   assert.deepEqual(important.layout['icon-size'], regular.layout['icon-size'])
   assert.deepEqual(important.paint['icon-opacity'].slice(-4), [11, 0, 12.4, 1])
   assert.deepEqual(important.paint['icon-opacity'], important.paint['text-opacity'])
@@ -508,7 +512,7 @@ test('Green favorites include named parks and one pin per nearby alley, independ
   })
   assert.equal(alleyPoint(road('Улица Мира', 30)), null)
   const sources = {
-    poi: [point('Сквер Мира', 'park'), point('Буше', 'cafe')],
+    poi: [point('Сквер Мира', 'park'), point('Буше', 'cafe'), point('Столички', 'pharmacy')],
     transportation_name: [road('Зелёная аллея', 30), road('Зелёная аллея', 30.001)],
   }
   const map = {
@@ -531,7 +535,7 @@ test('Green favorites include named parks and one pin per nearby alley, independ
     layer.stop()
     assert.deepEqual(
       result.map((p) => p.icon),
-      greenSpaces ? ['park', 'coffee', 'park'] : ['coffee'],
+      greenSpaces ? ['park', 'coffee', 'med', 'park'] : ['coffee', 'med'],
     )
     if (greenSpaces) {
       const p = result.find((p) => p.alley)

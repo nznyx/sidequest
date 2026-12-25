@@ -196,14 +196,15 @@ test('Document data is private, not replayed or sent to Telegram and deleted at 
   assert.ok(!JSON.stringify(sent).includes('Заказ №1'))
   assert.ok(!JSON.stringify(sent).includes('private-ticket'))
   const update = { id, version: 1, remove: documents[0].id }
-  assert.equal((await req('document', two, update)).status, 409)
-  assert.equal((await req('document', one, update)).status, 200)
+  assert.equal((await req('document', two, update)).status, 200)
+  assert.equal((await req('document', one, update)).status, 409)
   assert.equal((await req(path, one)).status, 404)
   assert.equal((await req('document', one, { id, version: 2, add: attachment })).status, 200)
   assert.equal((await req('change', two, { id, version: 3, action: 'finish' })).status, 200)
   assert.equal(db.prepare('SELECT count(*) n FROM documents').get().n, 0)
   const solo = (await (await req('missions', one, { ...task, assignee: 1, documents: [attachment] })).json())
     .missions[0]
+  assert.equal((await req('edit', two, { ...solo, assignee: 2, together: true })).status, 403)
   assert.equal((await req('documents/' + solo.documents[0].id, two)).status, 404)
   assert.equal((await (await req('state', two)).json()).missions[0].documents.length, 0)
   assert.equal((await req('change', one, { id: solo.id, version: 1, action: 'cancel' })).status, 200)
@@ -383,7 +384,7 @@ test('Only the invited participant gets a reply with the updated meeting title a
     Response.json({ ok: true, result: { message_id: 46 } }),
   )
   await notify(db, send, now)
-  editMission(db, 1, { ...plan, id, version: 1, title: 'Набережная' }, now + 60000)
+  editMission(db, 2, { ...plan, id, version: 1, title: 'Набережная' }, now + 60000)
   await notify(db, send, now + 60000)
   await notify(db, send, now + 65 * 60000)
   assert.equal(fake.mock.calls.length, 4)

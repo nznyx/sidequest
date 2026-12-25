@@ -76,6 +76,7 @@ function visibleTiles(map) {
 }
 function relevant(names, p, greenSpaces) {
   const name = p['name:ru'] || p.name
+  if (name && (p.class === 'pharmacy' || p.subclass === 'pharmacy')) return true
   if (greenSpaces && name && (isPark(p) || isAlley(name))) return true
   const sport = isSport(p)
   return (name || sport) && matchBrand(names, { name: name || 'Спортивная площадка', sport })
@@ -118,6 +119,14 @@ export function priorities(map, { names, points, greenSpaces }, onReady) {
     map.setFilter('priority', keep)
     map.setFilter('venues', active ? ['all', normal, keep] : normal)
   }
+  function rank(p) {
+    if (p.custom) return 0
+    if (p.sport) return 3
+    if (p.preset !== 'pharmacy') return 1
+    // Keep preferred pharmacy chains visible when several shops share a building.
+    const chain = brand(p.name)
+    return chain === 'столички' || names.has(chain) ? 0.5 : 2
+  }
   function display() {
     if (controller.signal.aborted || !map.getSource('priorities')) return
     const relevantPoints = mergePoints([
@@ -130,9 +139,7 @@ export function priorities(map, { names, points, greenSpaces }, onReady) {
     if (signature === key) return
     signature = key
     onReady(relevantPoints)
-    map
-      .getSource('priorities')
-      .setData(data(relevantPoints.map((p) => ({ ...p, priority: p.custom ? 0 : p.sport ? 3 : 1 }))))
+    map.getSource('priorities').setData(data(relevantPoints.map((p) => ({ ...p, priority: rank(p) }))))
     const alleys = [...new Set(relevantPoints.filter((p) => p.alley).map((p) => p.name))]
     map.setFilter(
       'street',

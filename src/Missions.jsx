@@ -225,7 +225,9 @@ export function Details({
             </a>
           </div>
         )}
-        {m.place?.address && <small className="address">{m.place.address}</small>}
+        {m.place?.address && m.place.address !== m.place.name && (
+          <small className="address">{m.place.address}</small>
+        )}
         <div className="info">
           <Clock3 size={19} />
           {m.finished ? 'Готово · ' : m.due && m.together ? 'Встреча · ' : ''}
@@ -261,7 +263,7 @@ export function Details({
               </section>
             ),
         )}
-        {author && !m.finished && (
+        {!m.finished && (
           <button className="secondary editMission" disabled={busy} onClick={edit}>
             <Pencil size={16} />
             Редактировать миссию
@@ -274,7 +276,7 @@ export function Details({
               Ещё миссия здесь
             </button>
           )}
-          {!m.finished && author && (
+          {!m.finished && (author || mine) && (
             <button
               className="fileDisclosure"
               aria-label={filesLabel}
@@ -305,7 +307,7 @@ export function Details({
               <Photo
                 key={m.id + '-' + m.photo}
                 mission={m}
-                editable={author && expanded}
+                editable={(author || mine) && expanded}
                 onChange={changePhoto}
                 busy={busy}
                 demo={data.demo}
@@ -313,7 +315,7 @@ export function Details({
             )}
             <Documents
               files={m.documents}
-              editable={author && expanded}
+              editable={(author || mine) && expanded}
               onChange={changeDocument}
               busy={busy}
             />
@@ -379,6 +381,9 @@ export function newDraft(data, previous, place, type = 'coffee', inside = previo
 export function editDraft(data, m) {
   return {
     ...newDraft(data, m),
+    author: m.author,
+    assigneeLocked: m.assigneeLocked,
+    assignee: m.assignee,
     id: m.id,
     version: m.version,
     inside: m.inside,
@@ -407,7 +412,7 @@ export function Editor({
 }) {
   const [processing, setProcessing] = useState(false)
   const item = d.unsaved || ''
-  const partner = data.users.find((u) => u.id !== data.user)
+  const partner = data.users.find((u) => u.id !== (d.author ?? data.user))
   const { room, object } = roomTarget(data.layout.plan, d.inside)
   const current =
     room && d.type === 'other'
@@ -671,7 +676,9 @@ export function Editor({
               <ChevronRight size={17} />
             )}
           </div>
-          {d.place?.address && <small className="address">{d.place.address}</small>}
+          {d.place?.address && d.place.address !== d.place.name && (
+            <small className="address">{d.place.address}</small>
+          )}
           <div className="chips">
             {data.layout.plan && data.places.home && (
               <button onClick={chooseRoom}>
@@ -698,6 +705,7 @@ export function Editor({
               <button
                 className={!d.together && d.assignee === u.id ? 'selected' : ''}
                 key={u.id}
+                disabled={d.assigneeLocked && d.assignee !== u.id}
                 onClick={() => change({ assignee: u.id, together: false, whoChanged: true })}
               >
                 {u.id === data.user ? 'Я' : u.name}
@@ -706,6 +714,7 @@ export function Editor({
             {partner && (
               <button
                 className={d.together ? 'selected' : ''}
+                disabled={d.assigneeLocked}
                 onClick={() => change({ assignee: partner.id, together: true, whoChanged: true })}
               >
                 <Heart size={15} />
@@ -713,6 +722,7 @@ export function Editor({
               </button>
             )}
           </div>
+          {d.assigneeLocked && <small>Только автор может переназначить миссию с личными вложениями.</small>}
         </section>
         <section>
           <h3>{d.together ? 'Когда встретимся' : 'Срок'}</h3>

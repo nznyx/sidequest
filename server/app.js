@@ -334,6 +334,7 @@ export function app(
         if (!bot || !preferences.reminders || !(m.together || m.assignee === user)) m.reminder = null
         delete m.authorReminder
         if (m.author !== user && m.assignee !== user) {
+          if (m.photo || m.documents.length) m.assigneeLocked = true
           m.photo = false
           m.documents = []
         }

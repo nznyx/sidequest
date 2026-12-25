@@ -563,7 +563,7 @@ test('An omitted building suffix needs confirmation, with no second model call o
   assert.equal(listMissions(db).length, 0)
   const url = new URL(fetch.mock.calls[0].arguments[0])
   assert.equal(url.origin, 'https://photon.komoot.io')
-  assert.equal(url.searchParams.get('q'), 'СДЭК Новочеркасский проспект 33')
+  assert.equal(url.searchParams.get('q'), 'Новочеркасский проспект 33')
   assert.equal(url.searchParams.get('lat'), '59.9')
   assert.equal(url.searchParams.get('lon'), '30.4')
   assert.doesNotMatch(decodeURIComponent(url.href), /паспорт|заказ|1234567890|77123|59\.929876|30\.419876/)
@@ -595,9 +595,39 @@ test('An explicit street and building override a saved chain. Only verified Phot
   )
   await telegramUpdates(db, async () => {}, base, parse)(event(1, pickupText.replace('33 к', '33 корпус 3')))
   const [task] = listMissions(db)
-  assert.equal(task.place.name, 'СДЭК')
+  assert.equal(task.place.name, task.place.address)
   assert.match(task.place.address, /33 к3/)
   assert.equal(task.place.lng, 30.41)
+})
+
+test('A full address resolves a building without querying or matching the pharmacy name', async (t) => {
+  const db = family(t)
+  db.prepare("INSERT INTO places VALUES ('home',?)").run(
+    JSON.stringify({ name: 'Дом', lat: 59.93, lng: 30.42 }),
+  )
+  const building = branch('43/17')
+  delete building.properties.name
+  building.properties.osm_key = 'building'
+  const atm = branch('43/17', 30.412)
+  Object.assign(atm.properties, { name: 'Банкомат', osm_key: 'amenity' })
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ features: [atm, building] }))
+  const search = { name: 'Аптека Столички', street: 'Новочеркасский проспект', house: '43/17А' }
+  const parse = async () => ({ missions: [{ ...pickup, type: 'pharmacy', title: 'В аптеку', search }] })
+  const receive = telegramUpdates(db, async () => {}, base, parse)
+  await receive(event(1, 'Мне в столлички на Новочеркасском 43/17А'))
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(
+    new URL(fetch.mock.calls[0].arguments[0]).searchParams.get('q'),
+    'Новочеркасский проспект 43/17',
+  )
+  const [m] = listMissions(db)
+  assert.equal(m.place.lng, 30.41)
+  assert.equal(m.place.name, 'Новочеркасский проспект 43/17, Санкт-Петербург')
+  assert.equal(m.type, 'pharmacy')
+  assert.equal(m.due, Date.parse(pickup.due))
+  search.house = '43/17Б'
+  await receive(event(2, 'Мне в аптеку на Новочеркасском 43/17Б'))
+  assert.equal(listMissions(db).length, 1)
 })
 
 test('Ambiguous pickup choices are local and selectable by number. An address correction stays in context', async (t) => {

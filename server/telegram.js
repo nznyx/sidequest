@@ -243,7 +243,7 @@ function messageText(details, author, remind, timeZone, done = false) {
     '+'.repeat(warmth) + '♡  ·  ' + deadlineText({ due, together }, timeZone),
     inside && 'Дом · ' + inside.level + ' этаж · ' + inside.label,
     place?.name,
-    place?.address,
+    place?.address !== place?.name && place?.address,
   ]
     .filter(Boolean)
     .join('\n')

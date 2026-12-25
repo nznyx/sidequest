@@ -6,7 +6,7 @@ const clean = (s) => lower(s).replace(/[^\p{L}\p{N}]/gu, '')
 function sameStreet(requested, actual) {
   const split = (s) => {
     const value = lower(s)
-      .replace('пр-т', 'проспект')
+      .replace(/пр-(?:к)?т|пр\.(?=\s|$)/u, 'проспект')
       .replace(/(?:^|\s)ул\.(?=\s|$)/u, ' улица')
     const kind = value.match(/(?:^|\s)(проспект|улица)(?=\s|$)/u)?.[1]
     return { kind, key: clean(kind ? value.replace(kind, '') : value) }
@@ -17,6 +17,8 @@ function sameStreet(requested, actual) {
 }
 const houseKey = (s) =>
   lower(s)
+    .replace(/^д(?:ом)?\.?\s*(?=\d)/u, '')
+    .replace(/литера|лит\.?/gu, '')
     .replace(/корпус|корп\.?/g, 'к')
     .replace(/[.\s]/g, '')
 const brand = (s) =>
@@ -30,7 +32,7 @@ const tokens = (s) => lower(s).match(/\p{L}+|\d+/gu) || []
 // never use the title, notes, shipment numbers or a whole chat message as q.
 function queryFor(search, turns) {
   const values = [
-    search?.name,
+    search?.street && search?.house ? '' : search?.name,
     search?.street,
     typeof search?.house === 'number' ? String(search.house) : search?.house,
     search?.city,
@@ -39,7 +41,11 @@ function queryFor(search, turns) {
   const [raw, street, number, city] = values.map((v) => v.trim())
   const name = brand(raw)
   const house = houseKey(number).replace(/(\d)к$/, '$1')
-  if ((!name && !street) || (house && (!street || !/^\d{1,4}(?:[а-я]|[к/с]\d{1,3})?$/u.test(house)))) return
+  if (
+    (!name && !street) ||
+    (house && (!street || !/^\d{1,4}(?:\/\d{1,4})?(?:[кс]\d{1,3})?[а-я]?$/u.test(house)))
+  )
+    return
   const words = turns.filter((t) => t.role === 'user').flatMap((t) => tokens(t.content))
   for (const field of [name, street, city]) {
     if (!field) continue
@@ -54,7 +60,7 @@ function queryFor(search, turns) {
     )
       return
     for (const word of parts) {
-      if (field === street && ['проспект', 'улица', 'пр', 'т', 'ул'].includes(word)) continue
+      if (field === street && ['проспект', 'улица', 'пр', 'кт', 'т', 'ул'].includes(word)) continue
       // Allow Russian case endings, e.g. Новочеркасском / Новочеркасский.
       const stem = word.length > 5 ? word.slice(0, -2) : word
       if (
@@ -74,7 +80,9 @@ function queryFor(search, turns) {
       .every((n) => words.includes(n))
   )
     return
-  return { name, street, house, city, q: [name, street, house, city].filter(Boolean).join(' ') }
+  // Photon indexes "33 к3" as two tokens. Petersburg addresses often omit the cadastral letter А.
+  const formatted = house.replace(/(\/\d+)а$/u, '$1').replace(/([кс]\d)/u, ' $1')
+  return { name, street, house, city, q: [name, street, formatted, city].filter(Boolean).join(' ') }
 }
 
 async function lookup(query, center, signal) {
@@ -99,14 +107,29 @@ async function lookup(query, center, signal) {
     if (query.house && house.match(/^\d+/)?.[0] !== query.house.match(/^\d+/)[0]) continue
     const address = [[street, housenumber].filter(Boolean).join(' '), city].filter(Boolean).join(', ')
     if (!address && !name) continue
-    if ((name || address).length > 180 || address.length > 300 || /[\r\n]/.test(name + address)) continue
-    const place = { name: name || address, address, lat, lng }
+    const label = query.house ? address : name || address
+    if (label.length > 180 || address.length > 300 || /[\r\n]/.test(label + address)) continue
+    const building = p.osm_key === 'building' || p.osm_key === 'place'
+    const place = { name: label, address, lat, lng }
     const nearby =
       center && Math.hypot((lng - center.lng) * Math.cos((lat * Math.PI) / 180), lat - center.lat) < 0.4
     const exact = !!(query.street && query.house && query.house === house && (query.city || nearby))
-    results.set(lng + ',' + lat, { place, exact })
+    const omittedLetter =
+      (nearby || query.city) &&
+      city === 'Санкт-Петербург' &&
+      building &&
+      /\/\d+а$/u.test(query.house) &&
+      query.house === house + 'а'
+    results.set(lng + ',' + lat, { place, exact, building, omittedLetter })
   }
-  return [...results.values()]
+  const all = [...results.values()]
+  if (!query.house) return all
+  // Ignore shops and ATMs inside a building when the address itself has a pin.
+  const buildings = all.filter((r) => r.building)
+  if (buildings.some((r) => r.exact)) return buildings
+  if (!all.some((r) => r.exact) && buildings.length === 1 && buildings[0].omittedLetter)
+    return [{ ...buildings[0], exact: true }]
+  return all
 }
 
 export function selection(pending, text) {

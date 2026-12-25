@@ -23,23 +23,38 @@ export function preset(kind, name = '', subclass = '') {
   if (/буше|вольчек|цех.?85|британские пекарни/i.test(name)) return 'coffee'
   if (/теремок|мама.?рома|mama.?roma|ростикс|rostic|бургер.?кинг|burger.?king|вкусно.*точка/i.test(name))
     return 'food'
+  if (has('pharmacy') || /аптек|столл?ичк[аи]/iu.test(name)) return 'pharmacy'
   if (has('gift', 'gift_shop', 'souvenir') || /подарк|сувенир/i.test(name)) return 'gift'
   if (/магнит|пят[ёе]рочка|вкус.?вилл|лента|дикси|фик[сc].?прайс|fix.?price|цветы/i.test(name))
     return 'shopping'
   if (/спорт(?:ивная)?[ -]?(площад|зал)|тренаж[её]рн|фитнес|gym/i.test(name) || has(...sports))
     return 'workout'
-  if (has('pharmacy')) return 'pharmacy'
   if (has('restaurant', 'fast_food', 'bar', 'pub', 'food_court', 'ice_cream')) return 'food'
   if (has('cafe', 'bakery', 'coffee_shop')) return 'coffee'
   if (has(...parks, 'playground') || isAlley(name)) return 'walk'
   if (has('museum', 'cinema', 'theatre', 'attraction')) return 'date'
-  if (has('grocery', 'supermarket', 'convenience', 'mall', 'shop', 'clothing', 'books')) return 'shopping'
+  if (
+    has(
+      'grocery',
+      'supermarket',
+      'convenience',
+      'mall',
+      'shop',
+      'clothing',
+      'clothing_store',
+      'butcher',
+      'alcohol_shop',
+      'books',
+    )
+  )
+    return 'shopping'
   return 'other'
 }
 
 export function searchTerm(q) {
   return q
     .trim()
+    .replace(/^(?:аптек[аи] +)?столл?ичк[аи]$/iu, 'Столички')
     .replace(/^(пвз *)?(вб|wb|вайлдберриз)$/iu, 'Wildberries')
     .replace(/(пвз\s*)?(озон|ozon)(\s*пвз)?/iu, 'Ozon')
 }
@@ -81,6 +96,7 @@ export const clean = (s = '') =>
 export const coordinates = (p) => p.lng.toFixed(5) + ',' + p.lat.toFixed(5)
 export const samePlace = (a, b) => a && b && coordinates(a) === coordinates(b)
 const aliases = [
+  ['столички', 'столичка', 'столлички', 'столличка', 'аптекистолички', 'аптекастолички'],
   ['цех85', 'tseh85', 'ceh85'],
   ['озон', 'ozon', 'пвзозон', 'пвзozon'],
   ['вб', 'wb', 'вайлдберриз', 'вайлдберрис', 'wildberries', 'пвзwildberries'],
@@ -136,9 +152,9 @@ export function glyph(p) {
 export const venueIcons = {
   coffee: ['cafe', 'bakery', 'ice_cream'],
   food: ['restaurant', 'fast_food', 'bar', 'pub'],
-  med: ['pharmacy', 'hospital'],
+  med: ['pharmacy', 'hospital', 'doctors', 'dentist', 'veterinary'],
   parcel: ['post', 'outpost', 'parcel_locker', 'post_office'],
-  sight: ['museum', 'theatre', 'cinema', 'attraction'],
+  sight: ['museum', 'theatre', 'cinema', 'attraction', 'art_gallery', 'library', 'escape_game'],
   sport: sports,
   park: [...parks, 'playground'],
   gift: ['gift', 'gift_shop', 'souvenir'],
