@@ -1,11 +1,11 @@
+import { fixture, server as rust } from './rust-app.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { openDB, account } from '../server/db.js'
-import { app } from '../server/app.js'
-import { createMission, editMission, changeMission, listMissions } from '../server/missions.js'
-import { favorites, saveFavorites, saveLayout, layout } from '../server/settings.js'
+import { openDB, account } from './legacy/db.js'
+import { createMission, editMission, changeMission, listMissions } from './legacy/missions.js'
+import { favorites, saveFavorites, saveLayout, layout } from './legacy/settings.js'
 import { normalizePlan } from '../server/plan.js'
-import { messenger, notify, telegramUpdates } from '../server/telegram.js'
+import { messenger, notify, telegramUpdates } from './legacy/telegram.js'
 import example from '../server/example.json' with { type: 'json' }
 
 const wb = { name: 'Wildberries', lat: 59.9267308, lng: 30.4133256 }
@@ -140,18 +140,17 @@ test('Missions at one branch are independent and an author rating cannot be like
 })
 
 test('Document data is private, not replayed or sent to Telegram and deleted at completion', async (t) => {
-  const db = openDB(':memory:')
+  const db = fixture()
   await account(db, 'one', 'Мария', 'test-password')
   await account(db, 'two', 'Саша', 'test-password')
   db.exec('UPDATE users SET telegram=id')
-  const server = app(db, { token: 'test:local' })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const server = await rust(db, { token: 'test:local', publicUrl: 'https://test.example.org' })
   t.after(() => {
     server.close()
     db.close()
   })
   async function req(path, cookie = '', body) {
-    return fetch('http://127.0.0.1:' + server.address().port + '/api/' + path, {
+    return fetch(server.url + '/api/' + path, {
       method: body ? 'POST' : 'GET',
       headers: { cookie, 'x-sidequest': '1', 'content-type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,

@@ -1,21 +1,19 @@
 import assert from 'node:assert/strict'
-import { createHmac } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { chromium } from 'playwright'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { openDB, account } from '../server/db.js'
-import { app } from '../server/app.js'
-import { createMission } from '../server/missions.js'
-import { layout, saveLayout } from '../server/settings.js'
+import { account } from './legacy/db.js'
+import { fixture, server as rust } from './rust-app.js'
+import { createMission } from './legacy/missions.js'
+import { layout, saveLayout } from './legacy/settings.js'
 
-const db = openDB(':memory:')
+const db = fixture()
 await account(db, 'one', 'Саша', 'password-1')
 await account(db, 'two', 'Катя', 'password-2')
 const token = 'local:browser-test'
-const sent = []
-const server = app(db, { token, send: async (chat) => sent.push(chat) })
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-const url = 'http://127.0.0.1:' + server.address().port
+const server = await rust(db, { token, publicUrl: 'https://missions.example.org' })
+const url = server.url
 const browser = await chromium.launch({
   channel: process.env.CHROME_CHANNEL || (existsSync(chromium.executablePath()) ? 'chromium' : 'chrome'),
   args: ['--enable-unsafe-swiftshader'],
@@ -119,18 +117,22 @@ async function checkPreview(page, id) {
   assert.deepEqual(decoded, [720, 720, true, true])
 }
 async function checkCluster() {
-  const places = openDB(':memory:')
+  const places = fixture()
   places.exec("INSERT INTO users(login,name,password) VALUES ('one','Саша',''), ('two','Катя','')")
   const home = { name: 'Дом', lat: 59.934, lng: 30.325 }
   const office = { ...home, name: 'Офис', lng: 30.32525 }
   const save = places.prepare('INSERT INTO places VALUES (?,?)')
   save.run('home', JSON.stringify(home))
   save.run('work1', JSON.stringify(office))
-  const demo = app(places, { demo: true })
-  await new Promise((resolve) => demo.listen(0, '127.0.0.1', resolve))
+  const demo = await rust(places)
+  const key = 'a'.repeat(64)
+  places
+    .prepare('INSERT INTO sessions VALUES(?,1,?)')
+    .run(createHash('sha256').update(key).digest('hex'), Date.now() + 60000)
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 820 } })
-    await page.goto('http://127.0.0.1:' + demo.address().port)
+    await page.context().addCookies([{ url: demo.url, name: 'sidequest', value: key }])
+    await page.goto(demo.url)
     const circle = page.locator('.pin.nearby')
     await circle.locator('svg').waitFor()
     assert.equal(await circle.innerText(), '')
@@ -378,7 +380,7 @@ try {
   await alerts.click()
   await a.getByRole('switch', { name: 'Новые миссии', checked: false }).waitFor()
   assert.equal(await reminders.getAttribute('aria-checked'), 'true')
-  assert.deepEqual(sent, [])
+  assert.equal(db.prepare('SELECT reminders FROM notification_settings WHERE user=1').get().reminders, 1)
   const other = await browser.newPage({ viewport: { width: 480, height: 800 } })
   const next = String(Number(auth_date) - 1)
   const signed = createHmac('sha256', secret)
@@ -866,10 +868,9 @@ try {
     '3D editing, coffee machine, home mission count and colors, retained version and 720px preview OK',
   )
   console.log('Simulated Mini App auto-login, desktop fullscreen and personal notification settings OK')
-  const web = app(db)
-  await new Promise((resolve) => web.listen(0, '127.0.0.1', resolve))
+  const web = await rust(db)
   try {
-    const address = 'http://127.0.0.1:' + web.address().port + '/#tgWebAppData=test'
+    const address = web.url + '/#tgWebAppData=test'
     const page = await login('one', 'password-1', 1100, 800, address)
     assert.equal(await page.locator('script[src*="telegram.org"]').count(), 0)
     await click(page, 'Профиль')

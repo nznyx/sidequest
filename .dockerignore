@@ -1,4 +1,5 @@
 *
-!package.json
-!server
-!dist
+!backend/
+backend/target/
+!server/example.json
+!dist/

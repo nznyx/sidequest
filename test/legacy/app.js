@@ -127,7 +127,7 @@ export function app(
           'Нет страницы.',
           404,
         )
-        const content = await readFile(new URL('../dist' + file, import.meta.url)).catch(() => null)
+        const content = await readFile(new URL('../../dist' + file, import.meta.url)).catch(() => null)
         check(content, 'Файл не найден. Выполните npm run build.', 404)
         res.setHeader('Content-Type', mime[extname(file)])
         if (file === '/index.html' && bot)

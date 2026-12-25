@@ -1,7 +1,7 @@
 import { observe } from './monitoring.js'
 import { searchMissions } from './mission-search.js'
-import { deadlineText } from './notification.js'
-import { check } from './validation.js'
+import { deadlineText } from '../../server/notification.js'
+import { check } from '../../server/validation.js'
 
 // Only local dialog state contains database IDs. Resolve a reply by the recorded
 // Telegram message, never by a URL, a quoted title or a model-supplied ID.

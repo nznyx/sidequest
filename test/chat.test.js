@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { openDB } from '../server/db.js'
-import { chatParser } from '../server/chat.js'
-import { listMissions, changeMission } from '../server/missions.js'
-import { telegramUpdates, messenger, notify } from '../server/telegram.js'
+import { openDB } from './legacy/db.js'
+import { chatParser } from './legacy/chat.js'
+import { listMissions, changeMission } from './legacy/missions.js'
+import { telegramUpdates, messenger, notify } from './legacy/telegram.js'
 
 const base = 'https://missions.example.org'
 const config = {

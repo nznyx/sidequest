@@ -1,10 +1,10 @@
 import { observe, modelResponse } from './monitoring.js'
-import { check } from './validation.js'
+import { check } from '../../server/validation.js'
 import { currentMission, planTurn, replyTarget } from './mission-tools.js'
 import { changeMission, createMission, editMission, transaction } from './missions.js'
-import { deadlineText } from './notification.js'
+import { deadlineText } from '../../server/notification.js'
 import { favorites, layout } from './settings.js'
-import { actionFor } from './plan.js'
+import { actionFor } from '../../server/plan.js'
 import { resolveLocations, selection } from './location.js'
 
 const instructions = `Ты разбираешь один диалог о поручениях для двух человек. Верни только JSON одного из следующих видов.

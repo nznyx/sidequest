@@ -1,9 +1,14 @@
-FROM node:24-alpine
+FROM rust:1.98-bookworm AS build
+WORKDIR /src
+COPY backend/ backend/
+COPY server/example.json server/example.json
+RUN cargo build --locked --release --manifest-path backend/Cargo.toml
+
+FROM debian:bookworm-slim
 WORKDIR /app
-RUN mkdir data && chown node:node data
-COPY package.json ./
-COPY server/ ./server/
+RUN mkdir data && chown 1000:1000 data
+COPY --from=build /src/backend/target/release/sidequest /usr/local/bin/sidequest
 COPY dist/ ./dist/
 ENV HOST=0.0.0.0
-USER node
-CMD ["node", "server/index.js"]
+USER 1000:1000
+CMD ["sidequest"]

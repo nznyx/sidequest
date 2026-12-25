@@ -1,4 +1,4 @@
-import example from './example.json' with { type: 'json' }
+import example from '../../server/example.json' with { type: 'json' }
 import { saveLayout } from './settings.js'
 import { createMission } from './missions.js'
 

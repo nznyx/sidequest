@@ -1,0 +1,272 @@
+{
+  "missions": [
+    {
+      "id": 1,
+      "author": 2,
+      "assignee": 1,
+      "created": 288711,
+      "finished": null,
+      "status": "taken",
+      "details": {
+        "together": false,
+        "warmth": 2,
+        "inside": null,
+        "type": "coffee",
+        "title": "Кофе для Ани",
+        "note": "Большой капучино на овсяном молоке, без сахара.",
+        "place": {
+          "name": "Цех85",
+          "lat": 59.9340778,
+          "lng": 30.3263141
+        },
+        "due": 2700000,
+        "lead": 15,
+        "items": []
+      },
+      "version": 1,
+      "reminder": 1800000
+    },
+    {
+      "id": 2,
+      "author": 2,
+      "assignee": 1,
+      "created": 288711,
+      "finished": null,
+      "status": "taken",
+      "details": {
+        "together": true,
+        "warmth": 3,
+        "inside": null,
+        "type": "date",
+        "title": "Прогулка вдвоём",
+        "note": "Встретимся у грифонов, прогуляемся вдоль канала и зайдём на десерт.",
+        "place": {
+          "name": "Банковский мост",
+          "lat": 59.9321789,
+          "lng": 30.3249311
+        },
+        "due": 7200000,
+        "lead": 30,
+        "items": [],
+        "authorReminder": 1798196100000
+      },
+      "version": 1,
+      "reminder": 5400000
+    },
+    {
+      "id": 3,
+      "author": 2,
+      "assignee": 1,
+      "created": 288711,
+      "finished": null,
+      "status": "taken",
+      "details": {
+        "together": false,
+        "warmth": 2,
+        "inside": null,
+        "type": "shopping",
+        "title": "Купить продукты",
+        "note": "",
+        "place": {
+          "name": "Перекрёсток",
+          "lat": 59.935793,
+          "lng": 30.3158586
+        },
+        "due": 10800000,
+        "lead": 60,
+        "items": [
+          {
+            "name": "Яйца, 10 шт.",
+            "optional": false,
+            "done": true
+          },
+          {
+            "name": "Молоко 3,2%",
+            "optional": false,
+            "done": false
+          },
+          {
+            "name": "Хлеб",
+            "optional": false,
+            "done": false
+          },
+          {
+            "name": "Клубника",
+            "optional": true,
+            "done": false
+          }
+        ]
+      },
+      "version": 1,
+      "reminder": 7200000
+    },
+    {
+      "id": 4,
+      "author": 1,
+      "assignee": 2,
+      "created": 288711,
+      "finished": null,
+      "status": "taken",
+      "details": {
+        "together": false,
+        "warmth": 1,
+        "inside": null,
+        "type": "parcel",
+        "title": "Забрать посылку",
+        "note": "",
+        "place": {
+          "name": "СДЭК",
+          "lat": 59.9276543,
+          "lng": 30.3273457
+        },
+        "due": 86400000,
+        "lead": 30,
+        "items": []
+      },
+      "version": 1,
+      "reminder": 84600000
+    },
+    {
+      "id": 5,
+      "author": 2,
+      "assignee": 1,
+      "created": 288711,
+      "finished": null,
+      "status": "taken",
+      "details": {
+        "together": false,
+        "warmth": 3,
+        "inside": {
+          "version": 1,
+          "level": 3,
+          "room": "living",
+          "object": null,
+          "label": "Гостиная"
+        },
+        "type": "other",
+        "title": "Полить цветы",
+        "note": "Пальме у окна хватит одного стакана.",
+        "place": null,
+        "due": 14400000,
+        "lead": 30,
+        "items": []
+      },
+      "version": 1,
+      "reminder": 12600000
+    },
+    {
+      "id": 6,
+      "author": 1,
+      "assignee": 2,
+      "created": -86400000,
+      "finished": -84600000,
+      "status": "done",
+      "details": {
+        "together": false,
+        "warmth": 2,
+        "inside": null,
+        "type": "coffee",
+        "title": "Латте с карамелью",
+        "note": "Средний, с собой",
+        "place": {
+          "name": "Цех85",
+          "lat": 59.9340778,
+          "lng": 30.3263141
+        },
+        "due": -82800000,
+        "lead": 15,
+        "items": []
+      },
+      "version": 1,
+      "reminder": -83700000
+    },
+    {
+      "id": 7,
+      "author": 1,
+      "assignee": 2,
+      "created": -345600000,
+      "finished": -343800000,
+      "status": "done",
+      "details": {
+        "together": false,
+        "warmth": 2,
+        "inside": null,
+        "type": "coffee",
+        "title": "Латте с карамелью",
+        "note": "Средний, с собой",
+        "place": {
+          "name": "Цех85",
+          "lat": 59.9340778,
+          "lng": 30.3263141
+        },
+        "due": -342000000,
+        "lead": 15,
+        "items": []
+      },
+      "version": 1,
+      "reminder": -342900000
+    },
+    {
+      "id": 8,
+      "author": 2,
+      "assignee": 1,
+      "created": -86400000,
+      "finished": -84600000,
+      "status": "done",
+      "details": {
+        "together": false,
+        "warmth": 2,
+        "inside": null,
+        "type": "coffee",
+        "title": "Кофе для Ани",
+        "note": "Большой капучино на овсяном молоке, без сахара.",
+        "place": {
+          "name": "Цех85",
+          "lat": 59.9340778,
+          "lng": 30.3263141
+        },
+        "due": -82800000,
+        "lead": 15,
+        "items": []
+      },
+      "version": 1,
+      "reminder": -83700000
+    },
+    {
+      "id": 9,
+      "author": 2,
+      "assignee": 1,
+      "created": -345600000,
+      "finished": -343800000,
+      "status": "done",
+      "details": {
+        "together": false,
+        "warmth": 2,
+        "inside": null,
+        "type": "coffee",
+        "title": "Кофе для Ани",
+        "note": "Большой капучино на овсяном молоке, без сахара.",
+        "place": {
+          "name": "Цех85",
+          "lat": 59.9340778,
+          "lng": 30.3263141
+        },
+        "due": -342000000,
+        "lead": 15,
+        "items": []
+      },
+      "version": 1,
+      "reminder": -342900000
+    }
+  ],
+  "places": [
+    {
+      "slot": "home",
+      "place": "{\"name\":\"Дом\",\"lng\":30.31732,\"lat\":59.92962}"
+    },
+    {
+      "slot": "work1",
+      "place": "{\"name\":\"Работа\",\"lng\":30.3322,\"lat\":59.93605}"
+    }
+  ]
+}

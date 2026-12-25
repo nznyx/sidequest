@@ -6,7 +6,18 @@
 
 В настройках удалённого MCP-сервера укажите `https://<ваш-домен>/mcp`, транспорт [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), авторизацию [OAuth](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization). Порт должен совпадать с `PUBLIC_URL`. Лучше начать с автоматического обнаружения и регистрации. В браузере проверьте домен Sidequest и адрес возврата, затем войдите и подтвердите доступ. Пароль Sidequest в настройки агента не вводится.
 
-Если клиент спрашивает, укажите scope `missions:create` и resource, равный полному URL сервера с путём `/mcp`. Для отключения всех агентов своего аккаунта откройте `/oauth/access` в браузере. Созданные миссии сохранятся.
+Укажите resource с полным URL сервера и путём `/mcp`. Для всех операций запросите `missions:create missions:read missions:edit missions:finish`. Если scope пропущен, форма предложит подтвердить все четыре права. У действующих разрешений сохраняются выданные права. Для расширения доступа повторите авторизацию и обновите список инструментов. Для отключения всех агентов своего аккаунта откройте `/oauth/access` в браузере. Созданные миссии сохранятся.
+
+### Инструменты
+
+| Инструмент | Scope | Входные данные |
+|---|---|---|
+| `create_mission` | `missions:create` | Название, исполнитель и дополнительные поля ниже |
+| `search_missions` | `missions:read` | `query` от 1 до 180 символов. До 10 активных миссий в `structuredContent.missions`, включая `id`, `version`, заметки, пункты и место |
+| `edit_mission` | `missions:edit` | `id`, `version` и изменяемые поля. Для очистки перечислите `due`, `lead` или `place` в массиве `clear`. Для правки списка используйте `addItems` и `removeItems` с номерами от единицы либо замените список через `items` |
+| `finish_mission` | `missions:finish` | `id` и `version` активной миссии |
+
+Например, для переноса вызовите `search_missions` с `{"query":"заказ 123"}`. Если совпадений несколько, уточните выбор. Передайте найденные номер и версию в `edit_mission`, например `{"id":7,"version":2,"due":"2030-07-10T19:00:00+03:00"}`. При конфликте версии запросите актуальную миссию. Для закрытия действуют права исполнителя и проверка обязательных пунктов.
 
 ### Создание миссии
 
@@ -63,7 +74,7 @@ curl -fsS "$PUBLIC_URL/oauth/register" -H 'Content-Type: application/json' -d '{
 2. Откройте `GET /oauth/authorize` в браузере с `response_type=code`, `client_id`, `redirect_uri`, `state`, `scope`, `resource`, `code_challenge` и `code_challenge_method=S256`. PKCE обязателен для всех клиентов. URI должен совпадать с зарегистрированным. HTTP допустим только для локального возврата. Проверьте `state` и `iss` в ответе. Отказ возвращает `error=access_denied`.
 3. Отправьте форму `application/x-www-form-urlencoded` на `POST /oauth/token` с `grant_type=authorization_code`, `code`, `redirect_uri`, `code_verifier` и `resource`. Код одноразовый, действует 60 секунд. Метод `none` передаёт `client_id` в форме, `client_secret_basic` передаёт пару через HTTP Basic, `client_secret_post` передаёт оба поля в форме. При DCR без указанного метода выбран Basic.
 4. Для `POST /mcp` используйте `Authorization: Bearer <access_token>` и JSON-RPC 2.0. Сервер возвращает JSON, отдельного потока SSE нет. Поддерживаются `server/discover` версии 2026-07-28 и `initialize` версий 2025-11-25, 2025-06-18, 2025-03-26. При наличии `Origin` он должен совпадать с origin Sidequest.
-5. Токен действует до 15 минут. Для продления укажите `refresh_token` в `grant_types` регистрации. Scope `offline_access` допустим вместе с `missions:create`. На том же endpoint обменяйте `grant_type=refresh_token`, `refresh_token` и `resource` с тем же методом клиента. Сохраните новую пару вместо предыдущей. Повтор использованного refresh-токена отзывает разрешение. Через 30 дней нужен новый вход. Для отзыва одной связи отправьте форму с `token` и реквизитами клиента на `POST /oauth/revoke`.
+5. Токен действует до 15 минут. Для продления укажите `refresh_token` в `grant_types` регистрации. Scope `offline_access` допустим вместе с любым разрешением на миссии. На том же endpoint обменяйте `grant_type=refresh_token`, `refresh_token` и `resource` с тем же методом клиента. Сохраните новую пару вместо предыдущей. Повтор использованного refresh-токена отзывает разрешение. Через 30 дней нужен новый вход. Для отзыва одной связи отправьте форму с `token` и реквизитами клиента на `POST /oauth/revoke`.
 
 ## Внутренний HTTP API приложения
 
@@ -82,7 +93,7 @@ curl -fsS "$PUBLIC_URL/oauth/register" -H 'Content-Type: application/json' -d '{
 | `POST /api/layout`, `GET /api/layouts/:version` | Сохранение `version`, `plan`, `previousHome` и чтение конкретной версии |
 | `POST /api/telegram`, `POST /api/notifications` | Привязка через `data` или отвязка через `unlink`. Настройки `missions` и `reminders` |
 
-Входящий `POST /api/telegram/webhook` проверяет секрет вебхука Telegram. Подробности форматов приложения в [маршрутах](../server/app.js), [миссиях](../server/missions.js) и [настройках](../server/settings.js).
+Входящий `POST /api/telegram/webhook` проверяет секрет вебхука Telegram. Подробности форматов приложения в [маршрутах](../backend/src/http.rs), [миссиях](../backend/src/missions.rs) и [настройках](../backend/src/settings.rs).
 
 ## JSON планировки
 

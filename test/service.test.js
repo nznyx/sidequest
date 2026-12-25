@@ -1,14 +1,15 @@
+import { fixture, server as rust } from './rust-app.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHmac } from 'node:crypto'
-import { account, openDB } from '../server/db.js'
-import { app } from '../server/app.js'
-import { saveNotifications } from '../server/settings.js'
-import { createMission, editMission, changeMission, listMissions, frequent } from '../server/missions.js'
-import { botToken, telegramId, notify } from '../server/telegram.js'
+import { account, openDB } from './legacy/db.js'
+import { app } from './legacy/app.js'
+import { saveNotifications } from './legacy/settings.js'
+import { createMission, editMission, changeMission, listMissions, frequent } from './legacy/missions.js'
+import { botToken, telegramId, notify } from './legacy/telegram.js'
 
 const now = Date.UTC(2026, 0, 1, 7)
 const minute = 60000
@@ -146,7 +147,7 @@ test('Suggestions belong to the author and distinguish branches, details and can
 })
 
 test('Web-only mode keeps logins and deadlines without queuing messages for a later bot restart', async (t) => {
-  const db = openDB(':memory:')
+  const db = fixture()
   const credentials = { login: 'one', password: 'password-1' }
   await account(db, credentials.login, 'Саша', credentials.password)
   await account(db, 'two', 'Катя', 'password-2')
@@ -156,14 +157,13 @@ test('Web-only mode keeps logins and deadlines without queuing messages for a la
   assert.throws(() => botToken({ ...env, TELEGRAM_ENABLED: 'flase' }), /TELEGRAM_ENABLED/)
   const sent = []
   const send = async (...args) => sent.push(args)
-  const server = app(db, { token: botToken(env), publicUrl: 'https://test.example.org', send })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const server = await rust(db, { token: botToken(env), publicUrl: 'https://test.example.org', send })
   t.after(() => {
     server.close()
     db.close()
   })
   const post = (path, body, cookie = '') =>
-    fetch('http://127.0.0.1:' + server.address().port + '/api/' + path, {
+    fetch(server.url + '/api/' + path, {
       method: 'POST',
       headers: { cookie, 'x-sidequest': '1', 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -265,7 +265,7 @@ test('Delivery failure is retried and does not block the other recipient', async
 })
 
 test('Telegram sends a Mini App button for the requested mission and reports API rejection', async (t) => {
-  const { messenger } = await import('../server/telegram.js')
+  const { messenger } = await import('./legacy/telegram.js')
   const send = messenger(token, 'https://missions.example.org')
   const fake = t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true }))
   await send(77, 'Новая миссия', 32)
@@ -353,18 +353,17 @@ test('All categories can use the same mandatory and optional list, including non
 })
 
 test('Attachments require a session and participation, stay out of JSON and Telegram and expire with the task', async (t) => {
-  const db = openDB(':memory:')
+  const db = fixture()
   await account(db, 'one', 'Аня', 'password-a')
   await account(db, 'two', 'Саша', 'password-b')
   db.exec('UPDATE users SET telegram=id')
-  const server = app(db, { token, publicUrl: 'https://test.example.org' })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const server = await rust(db, { token, publicUrl: 'https://test.example.org' })
   t.after(() => {
     server.close()
     db.close()
   })
   const request = (path, cookie = '', body) =>
-    fetch('http://127.0.0.1:' + server.address().port + '/api/' + path, {
+    fetch(server.url + '/api/' + path, {
       method: body ? 'POST' : 'GET',
       headers: { cookie, 'X-Sidequest': '1', 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
@@ -531,7 +530,7 @@ test('Pending edits survive restart and a missing Telegram message is never repo
   t.after(() => rmSync(folder, { recursive: true, force: true }))
   const file = join(folder, 'test.sqlite')
   const db = family(openDB(file))
-  const { messenger } = await import('../server/telegram.js')
+  const { messenger } = await import('./legacy/telegram.js')
   const send = messenger(token, 'https://missions.example.org')
   const fake = t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ ok: true, result: { message_id: 123 } }),
@@ -569,7 +568,7 @@ test('Completion edits an old announcement with the latest title and retries aft
       DELETE FROM telegram_messages WHERE mission=NEW.id;
     END;`)
   const id = createMission(before, 1, task, now)
-  const { messenger } = await import('../server/telegram.js')
+  const { messenger } = await import('./legacy/telegram.js')
   const send = messenger(token, 'https://missions.example.org')
   const fake = t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ ok: true, result: { message_id: 120 } }),

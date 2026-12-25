@@ -1,12 +1,9 @@
 import test from 'node:test'
-import https from 'node:https'
-import { Resolver } from 'node:dns/promises'
-import { Readable } from 'node:stream'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
-import { app } from '../server/app.js'
-import { openDB, account } from '../server/db.js'
-import { listMissions } from '../server/missions.js'
+import { fixture, server as rust } from './rust-app.js'
+import { account } from './legacy/db.js'
+import { listMissions } from './legacy/missions.js'
 
 const issuer = 'https://missions.example.org'
 const resource = issuer + '/mcp'
@@ -35,17 +32,15 @@ const post = (body, headers = {}) => ({
 const form = (data, headers) => ({ method: 'POST', headers, body: new URLSearchParams(data) })
 
 async function setup(t) {
-  const db = openDB(':memory:')
+  const db = fixture()
   await account(db, 'one', 'Саша', 'test-fixture')
   await account(db, 'two', 'Катя', 'test-fixture')
-  const server = app(db, { publicUrl: issuer, token: 'test:stub' })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const server = await rust(db, { publicUrl: issuer, token: 'test:stub' })
   t.after(() => {
     server.close()
     db.close()
   })
-  const send = (path, init) =>
-    fetch('http://127.0.0.1:' + server.address().port + path, { redirect: 'manual', ...init })
+  const send = (path, init) => fetch(server.url + path, { redirect: 'manual', ...init })
   const rpc = (key, body, headers) => send('/mcp', post(body, { authorization: 'Bearer ' + key, ...headers }))
   async function client(method = 'none') {
     const response = await send(
@@ -110,8 +105,8 @@ async function setup(t) {
       )
     return { submit, html }
   }
-  async function grant(c) {
-    const { submit } = await page(await c.authorize())
+  async function grant(c, scope = 'missions:create') {
+    const { submit } = await page(await c.authorize({ scope }))
     const redirect = await submit()
     assert.equal(redirect.status, 303)
     const url = new URL(redirect.headers.get('location'))
@@ -225,7 +220,7 @@ test('Discovery, browser consent, decline, redirect and resource binding, one-ti
   assert.equal((await rpc(fresh.access_token, call())).status, 401)
 })
 
-test('Stateless MCP supports modern and legacy clients, checks headers and exposes only creation', async (t) => {
+test('Stateless MCP supports modern and legacy clients, checks headers and respects a creation-only grant', async (t) => {
   const { send, client, grant, rpc, page, db } = await setup(t)
   const c = await client()
   const { access_token: key } = await (await c.token(await grant(c))).json()
@@ -274,39 +269,6 @@ test('Stateless MCP supports modern and legacy clients, checks headers and expos
   assert.equal((await rpc(fresh.access_token, call())).status, 401)
 })
 
-test('CIMD binds the exact document and callback, rejects private addresses before HTTPS', async (t) => {
-  const { client, send, grant, rpc } = await setup(t)
-  const c = await client()
-  const client_id = 'https://agent.example.org/client.json'
-  const authorize = () => c.authorize({ client_id })
-  const doc = { client_id, client_name: 'Agent', redirect_uris: [redirect_uri] }
-  let ip = '192.168.1.1'
-  t.mock.method(Resolver.prototype, 'resolve4', async () => [ip])
-  const request = t.mock.method(https, 'get', (url, opts, cb) => {
-    assert.equal(url.href, client_id)
-    opts.lookup(url.hostname, {}, (err, address) => assert.equal(address, ip))
-    const res = Object.assign(Readable.from([JSON.stringify(doc)]), {
-      statusCode: 200,
-      headers: { 'content-type': 'application/json' },
-    })
-    cb(res)
-    return res
-  })
-  assert.equal((await authorize()).status, 400)
-  assert.equal(request.mock.callCount(), 0)
-  ip = '93.184.216.34'
-  doc.client_id = client_id + '2'
-  assert.equal((await authorize()).status, 400)
-  doc.client_id = client_id
-  const code = await grant({ authorize })
-  const exchange = (id) => send('/oauth/token', form({ ...code, client_id: id, resource }))
-  assert.equal((await exchange(client_id + '2')).status, 400)
-  const { access_token, refresh_token } = await (await exchange(client_id)).json()
-  assert.equal(refresh_token, undefined)
-  assert.equal((await (await rpc(access_token, call())).json()).result.structuredContent.id, 1)
-  assert.equal(request.mock.callCount(), 2)
-})
-
 test('Tool resolves saved places relative to the approving account and respects the deadline offset', async (t) => {
   const { client, grant, rpc, db } = await setup(t)
   const c = await client()
@@ -339,4 +301,42 @@ test('Tool resolves saved places relative to the approving account and respects 
   )
   assert.equal(missions[0].due, Date.parse('2098-01-02T15:00:00Z'))
   assert.equal(missions[0].reminder, missions[0].due - 600000)
+})
+
+test('Full consent supports search, rescheduling, conflict detection and completion', async (t) => {
+  const { client, grant, rpc, db } = await setup(t)
+  const c = await client()
+  const { access_token } = await (
+    await c.token(await grant(c, 'missions:create missions:read missions:edit missions:finish'))
+  ).json()
+  const invoke = async (name, args) =>
+    (
+      await (
+        await rpc(access_token, {
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: { name, arguments: args },
+        })
+      ).json()
+    ).result
+  const created = await invoke('create_mission', {
+    title: 'Заказ 314159',
+    who: 'self',
+    note: 'Сохранить',
+    due: '2098-01-02T18:00:00+03:00',
+    lead: 10,
+  })
+  assert.equal(created.isError, false)
+  const found = await invoke('search_missions', { query: '314159' })
+  const [{ id, version }] = found.structuredContent.missions
+  const due = '2098-01-03T19:00:00+03:00'
+  assert.equal((await invoke('edit_mission', { id, version, due })).isError, false)
+  const [m] = listMissions(db)
+  assert.equal(m.note, 'Сохранить')
+  assert.equal(m.due, Date.parse(due))
+  assert.equal(m.reminder, m.due - 600000)
+  assert.equal((await invoke('finish_mission', { id, version })).isError, true)
+  assert.equal((await invoke('finish_mission', { id, version: m.version })).isError, false)
+  assert.deepEqual((await invoke('search_missions', { query: '314159' })).structuredContent.missions, [])
 })

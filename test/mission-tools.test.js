@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { openDB } from '../server/db.js'
-import { createMission, editMission, changeMission, listMissions } from '../server/missions.js'
-import { chatParser, chatReply } from '../server/chat.js'
-import { searchMissions } from '../server/mission-search.js'
-import { telegramUpdates, notify } from '../server/telegram.js'
+import { openDB } from './legacy/db.js'
+import { createMission, editMission, changeMission, listMissions } from './legacy/missions.js'
+import { chatParser, chatReply } from './legacy/chat.js'
+import { searchMissions } from './legacy/mission-search.js'
+import { telegramUpdates, notify } from './legacy/telegram.js'
 
 const task = { title: 'Забрать заказ из Ozon', type: 'parcel', assignee: 1 }
 const lookup = (query, intent = 'edit') => ({ tool: 'search_missions', query, intent })

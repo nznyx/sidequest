@@ -7,14 +7,14 @@
   },
   "scripts": {
     "build": "vite build",
-    "start": "node --env-file-if-exists=.env server/index.js",
-    "local": "node --env-file-if-exists=.env server/index.js --local",
-    "account": "node --env-file-if-exists=.env server/account.js",
-    "webhook": "node --env-file-if-exists=.env server/webhook.js",
-    "demo": "npm run build && node server/index.js --demo",
-    "test": "node --test test/*.test.js",
-    "test:ui": "npm run build && node test/browser.js",
-    "pack:server": "npm run build && COPYFILE_DISABLE=1 tar -czf sidequest.tar.gz .env.example connect-ai .dockerignore Dockerfile compose.yaml compose.monitoring.yaml monitoring Caddyfile package.json dist server public/neva.webp public/covers.webp README.md RESEARCH.md docs/*.md docs/screenshots/*.jpg docs/screenshots/monitoring.png"
+    "start": "cargo run --quiet --locked --manifest-path backend/Cargo.toml --",
+    "local": "cargo run --quiet --locked --manifest-path backend/Cargo.toml -- --local",
+    "account": "cargo run --quiet --locked --manifest-path backend/Cargo.toml -- account",
+    "webhook": "cargo run --quiet --locked --manifest-path backend/Cargo.toml -- webhook",
+    "demo": "npm run build && cargo run --quiet --locked --manifest-path backend/Cargo.toml -- --demo",
+    "test": "cargo test --locked --manifest-path backend/Cargo.toml && cargo build --locked --manifest-path backend/Cargo.toml && node --test test/*.test.js",
+    "test:ui": "npm run build && cargo build --locked --manifest-path backend/Cargo.toml && node test/browser.js",
+    "pack:server": "npm run build && COPYFILE_DISABLE=1 tar -czf sidequest.tar.gz .env.example connect-ai .dockerignore Dockerfile compose.yaml compose.monitoring.yaml monitoring Caddyfile package.json dist server/example.json backend/Cargo.* backend/*.json backend/*.sql backend/*.txt backend/src public/neva.webp public/covers.webp README.md RESEARCH.md docs/*.md docs/screenshots/*.jpg docs/screenshots/monitoring.png"
   },
   "devDependencies": {
     "@fontsource-variable/onest": "^5.3.2",

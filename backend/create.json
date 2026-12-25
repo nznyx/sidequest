@@ -1,0 +1,144 @@
+{
+  "name": "create_mission",
+  "title": "Создать миссию",
+  "description": "Create one active Sidequest mission as the connected person. Ask who should do it if unclear. Set who to self, partner or together. Reuse requestId only for retries of the same creation.",
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  },
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "title",
+      "who"
+    ],
+    "properties": {
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 90
+      },
+      "who": {
+        "type": "string",
+        "enum": [
+          "self",
+          "partner",
+          "together"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "coffee",
+          "shopping",
+          "parcel",
+          "other",
+          "date",
+          "walk",
+          "food",
+          "pharmacy",
+          "workout",
+          "gift"
+        ],
+        "default": "other"
+      },
+      "note": {
+        "type": "string",
+        "maxLength": 800
+      },
+      "warmth": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3
+      },
+      "due": {
+        "type": "string",
+        "format": "date-time",
+        "description": "Future date and time with a UTC offset or Z."
+      },
+      "lead": {
+        "type": "integer",
+        "enum": [
+          5,
+          10,
+          15,
+          30,
+          60,
+          120,
+          1440
+        ],
+        "description": "Telegram reminder in minutes before due. Requires a deadline and Telegram."
+      },
+      "items": {
+        "type": "array",
+        "maxItems": 60,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "optional": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "location": {
+        "type": "string",
+        "enum": [
+          "home",
+          "my_work",
+          "partner_work"
+        ],
+        "description": "Saved location. Omit if unknown. Cannot combine with place."
+      },
+      "place": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "lat",
+          "lng"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "lat": {
+            "type": "number",
+            "minimum": -85.05113,
+            "maximum": 85.05113
+          },
+          "lng": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      },
+      "requestId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "description": "Unique idempotency key for this creation."
+      }
+    }
+  }
+}
