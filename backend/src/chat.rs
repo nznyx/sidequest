@@ -20,6 +20,36 @@ fn normalize(t: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
+const ASK_PLACE: &str = "Куда именно? Напишите название или адрес. Можно ответить «без места».";
+
+fn venue(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "автошкола" | "автошколу" => "автошкола",
+        "школа" | "школу" => "школа",
+        "поликлиника" | "поликлинику" => "поликлиника",
+        "клиника" | "клинику" => "клиника",
+        "стоматология" | "стоматологию" => "стоматология",
+        "больница" | "больницу" => "больница",
+        "аптека" | "аптеку" => "аптека",
+        "зал" => "зал",
+        "спортзал" => "спортзал",
+        "бассейн" => "бассейн",
+        _ => return None,
+    })
+}
+
+// Only short, standalone trips. Leave names, addresses, edits and compound requests intact.
+fn trip_destination(text: &str) -> Option<&'static str> {
+    static TRIP: LazyLock<regex::Regex> = LazyLock::new(|| {
+        let when = r"(?:сегодня|завтра|послезавтра|[вк]\s+(?:[01]?[0-9]|2[0-3])(?::[0-5][0-9])?)";
+        regex::Regex::new(&format!(
+            r"(?ix)^(?:(?:напомни\s+)?мне\s+|я\s+)?(?:надо\s+|нужно\s+)?
+            (?:{when}\s+)*в\s+([а-яё]+)(?:\s+{when})*[.!]?$"
+        ))
+        .unwrap()
+    });
+    venue(&TRIP.captures(text)?[1].to_lowercase())
+}
 fn directory(db: &Db, user: i64, transcript: &str) -> Result<(V, Vec<V>)> {
     let mut ctx = json!({});
     let mut targets = vec![];
@@ -54,10 +84,14 @@ fn directory(db: &Db, user: i64, transcript: &str) -> Result<(V, Vec<V>)> {
     }
     let fav = settings::favorites(db, user)?;
     let said = format!(" {} ", normalize(transcript));
+    let trips: Vec<_> = transcript.lines().filter_map(trip_destination).collect();
     for scope in ["family", "personal"] {
         for p in list(&fav[scope]["points"]) {
             let name = normalize(s(&p["name"]));
-            if scope == "family" || !name.is_empty() && said.contains(&format!(" {name} ")) {
+            if scope == "family"
+                || !name.is_empty() && said.contains(&format!(" {name} "))
+                || trips.contains(&name.as_str())
+            {
                 targets
                     .push(json!({"key":p["name"],"type":p["preset"],"place":settings::place(p)?}))
             }
@@ -513,17 +547,34 @@ fn turn_with(
         .collect::<Vec<_>>()
         .join("\n");
     let (ctx, targets) = directory(db, user, &transcript)?;
+    if turns.len() == 1
+        && reply.is_null()
+        && let Some(place) = trip_destination(text)
+        && targets
+            .iter()
+            .filter(|t| {
+                normalize(s(&t["place"]["name"]))
+                    .split_whitespace()
+                    .any(|w| venue(w) == Some(place))
+            })
+            .count()
+            != 1
+    {
+        return question(ASK_PLACE, &refs, &json!({"askPlace":true}));
+    }
     let functions = schemas(&sess, &ctx);
     let mut messages = vec![
         json!({"role":"system","content":format!("{SYSTEM}\nСейчас {}. Справочник {}",chrono::Utc::now().with_timezone(&a.tz).format("%A %Y-%m-%dT%H:%M:%S%:z"),ctx)}),
     ];
     messages.extend(turns.clone());
     let mut chosen = None;
-    let mut calls = if normalize(text) == "без места" && pending["calls"].is_array() {
+    let without_place = normalize(text) == "без места";
+    let mut calls = if without_place && pending["calls"].is_array() {
         let mut c = list(&pending["calls"]).to_vec();
         let idx = n(&pending["index"]) as usize;
         valid(idx < c.len())?;
         remove(&mut c[idx]["args"], "search");
+        remove(&mut c[idx]["args"], "location");
         c
     } else if let Some(i) = choice
         && pending["calls"].is_array()
@@ -654,7 +705,11 @@ fn turn_with(
         if create && arg["who"].is_null() {
             return question("Кто выполнит поручение?", &refs, &V::Null);
         }
-        let search = remove(arg, "search");
+        let mut search = remove(arg, "search");
+        if without_place && pending["askPlace"] == true && create && original.len() == 1 {
+            remove(arg, "location");
+            search = V::Null;
+        }
         if !search.is_null() {
             remove(arg, "location");
         }
@@ -664,6 +719,14 @@ fn turn_with(
                 && i == *idx
             {
                 p.clone()
+            } else if s(&search["street"]).is_empty()
+                && s(&search["house"]).is_empty()
+                && venue(&normalize(s(&search["name"]))).is_some()
+                && !normalize(&transcript)
+                    .split_whitespace()
+                    .any(|w| w.starts_with("ближайш") || w == "рядом")
+            {
+                return question(ASK_PLACE, &refs, &json!({"calls":original,"index":i}));
             } else {
                 let (opts, exact) = metrics::observe("photon.search", || {
                     locate(&search, &transcript, &settings::places(db)?["home"])
@@ -807,6 +870,125 @@ mod tests {
     fn response(c: V) -> V {
         json!({"role":"assistant","content":null,"tool_calls":[c]})
     }
+    #[test]
+    fn ambiguous_destination_asks_before_waiting_for_provider() -> Result<()> {
+        let (_dir, a, db) = fixture();
+        turn_with(
+            &a,
+            &db,
+            1,
+            77,
+            &json!({"text":"Мне завтра в автошколу в 18"}),
+            10,
+            |_, _, _| panic!("waiting for the model before asking which school"),
+        )?;
+        let reply = one(&db, "SELECT text FROM telegram_replies WHERE id=10", [])?;
+        assert!(s(&reply["text"]).contains("адрес"));
+        assert!(one(&db, "SELECT id FROM missions", [])?.is_null());
+        turn_with(
+            &a,
+            &db,
+            1,
+            77,
+            &json!({"text":"без места"}),
+            11,
+            |messages, _, _| {
+                assert_eq!(messages[1]["content"], "Мне завтра в автошколу в 18");
+                assert_eq!(messages[2]["content"], reply["text"]);
+                assert_eq!(messages[3]["content"], "без места");
+                Ok(response(call(
+                    "create_mission",
+                    json!({"who":"self","title":"Поехать в автошколу","due":"2098-01-02T18:00:00+03:00","search":{"name":"Автошкола"}}),
+                )))
+            },
+        )?;
+        let m = one(&db, "SELECT assignee,details FROM missions", [])?;
+        assert_eq!(m["assignee"], 1);
+        let d = parse(&m["details"])?;
+        assert!(d["place"].is_null());
+        assert_eq!(
+            d["due"],
+            chrono::DateTime::parse_from_rfc3339("2098-01-02T18:00:00+03:00")?.timestamp_millis()
+        );
+        assert!(one(&db, "SELECT user FROM telegram_dialogs", [])?.is_null());
+        Ok(())
+    }
+
+    #[test]
+    fn trip_destination_keeps_specific_places_and_other_intents() -> Result<()> {
+        assert_eq!(
+            trip_destination("Завтра к 09:30 в поликлинику"),
+            Some("поликлиника")
+        );
+        for text in [
+            "Мне в автошколу № 5",
+            "В школу на Лесной 8 в 19",
+            "Перенеси автошколу на 19",
+            "Мне в автошколу и в бассейн",
+            "Мне сегодня в офис в 19",
+        ] {
+            assert_eq!(trip_destination(text), None, "{text}");
+        }
+        let (_dir, a, db) = fixture();
+        db.execute(
+            "INSERT INTO favorites VALUES (1,1,?)",
+            [json!({"points":[{"name":"Автошкола","lat":56,"lng":37}]}).to_string()],
+        )?;
+        turn_with(
+            &a,
+            &db,
+            1,
+            77,
+            &json!({"text":"Мне завтра в автошколу в 18"}),
+            10,
+            |_, tools, _| {
+                assert!(json!(tools).to_string().contains("Автошкола"));
+                Ok(response(call(
+                    "create_mission",
+                    json!({"who":"self","title":"В автошколу","location":"Автошкола"}),
+                )))
+            },
+        )?;
+        let d = parse(&one(&db, "SELECT details FROM missions", [])?["details"])?;
+        assert_eq!(d["place"]["name"], "Автошкола");
+        Ok(())
+    }
+
+    #[test]
+    fn generic_search_asks_before_geocoding_and_keeps_pending_call() -> Result<()> {
+        let (_dir, a, db) = fixture();
+        turn_with(
+            &a,
+            &db,
+            1,
+            77,
+            &json!({"text":"Запиши мне приём в клинике"}),
+            10,
+            |_, _, _| {
+                Ok(response(call(
+                    "create_mission",
+                    json!({"who":"self","title":"Приём","search":{"name":"Клиника"}}),
+                )))
+            },
+        )?;
+        assert_eq!(
+            one(&db, "SELECT text FROM telegram_replies", [])?["text"],
+            ASK_PLACE
+        );
+        assert!(one(&db, "SELECT id FROM missions", [])?.is_null());
+        turn_with(
+            &a,
+            &db,
+            1,
+            77,
+            &json!({"text":"без места"}),
+            11,
+            |_, _, _| panic!("already parsed"),
+        )?;
+        assert_eq!(one(&db, "SELECT count(*) n FROM missions", [])?["n"], 1);
+        Ok(())
+    }
+
     #[test]
     fn telegram_mcp_roundtrip() -> Result<()> {
         let (_dir, a, db) = fixture();
