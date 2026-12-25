@@ -304,6 +304,7 @@ export default function Dashboard({ data, run, busy, report }: Context) {
   const me = data.users.find((u) => u.id === data.user)!
   const current = data.missions.find((m) => m.id === selected)
   const picking = screen === 'pick'
+  const canPickIndoor = picking && target === 'mission' && !!home && !!plan
   const detail = screen === 'detail' ? current : undefined
   const creating = screen === 'create' && !!draft
   const inside = detail?.inside || (creating ? draft.inside : null)
@@ -508,9 +509,10 @@ export default function Dashboard({ data, run, busy, report }: Context) {
     setEditPoint(p ? favoritePoint(p, nextScope, data.favorites[nextScope].version) : null)
     setScreen('favorites')
   }
-  function enterHome(selection?: Selection | null, fromDraft = false, planFile: Plan | null = null) {
+  function enterHome(selection?: Selection | null, planFile: Plan | null = null) {
     if (!home && !planFile?.home) return pick('home')
     if (atHome) return setRoom(selection ?? null)
+    const fromDraft = creating || canPickIndoor
     if (planFile) remember()
     const preview = planFile || (!plan ? blankPlan() : null)
     const initial = selection?.level || preview?.floors[0].level || floorLevel
@@ -582,7 +584,7 @@ export default function Dashboard({ data, run, busy, report }: Context) {
         {...{ data, draft, setDraft, back, docked, submit, capturing }}
         busy={busy || capturing}
         pick={() => pick('mission')}
-        chooseRoom={() => enterHome(draft.inside, true)}
+        chooseRoom={() => enterHome(draft.inside)}
         toggleDock={() => setDocked(!docked)}
       />
     </MapCard>
@@ -649,6 +651,7 @@ export default function Dashboard({ data, run, busy, report }: Context) {
           points={points}
           report={report}
           picking={picking}
+          pickIndoor={canPickIndoor && !point}
           mode={screen}
           onReady={setMapInstance}
           venue={locationPoint}
@@ -657,7 +660,7 @@ export default function Dashboard({ data, run, busy, report }: Context) {
           plan={activePlan}
           level={activeLevel}
           homeTasks={homeTasks}
-          openMission={target === 'room' ? null : show}
+          openMission={canPickIndoor || target === 'room' ? null : show}
           setLevel={setLevel}
           enterHome={enterHome}
           editing={atHome && !!editPlan}
@@ -666,6 +669,7 @@ export default function Dashboard({ data, run, busy, report }: Context) {
             if (atHome && !editPlan && target !== 'room') board(false)
           }}
           onHome={() => {
+            if (canPickIndoor) return enterHome()
             if (atHome) return recenter()
             if (!home) return pick('home')
             if (!plan) return enterHome()
@@ -730,7 +734,7 @@ export default function Dashboard({ data, run, busy, report }: Context) {
             <Profile
               {...{ data, back, save, pick, run, busy, report }}
               favorites={() => openFavorites()}
-              home={(file) => enterHome(null, false, file)}
+              home={(file) => enterHome(null, file)}
             />
           )}
           {screen === 'favorites' && (
@@ -762,7 +766,7 @@ export default function Dashboard({ data, run, busy, report }: Context) {
             addPoint={() => openFavorites(point)}
             missions={match?.tasks || []}
             show={show}
-            enterHome={home && samePlace(point, home) ? () => enterHome() : null}
+            enterHome={(!picking || canPickIndoor) && samePlace(point, home) ? () => enterHome() : null}
           />
         </MapCard>
       )}

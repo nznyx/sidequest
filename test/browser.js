@@ -116,6 +116,63 @@ async function checkPreview(page, id) {
   }, Buffer.from(jpeg).toString('base64'))
   assert.deepEqual(decoded, [720, 720, true, true])
 }
+async function checkPrinterEdit() {
+  const data = fixture()
+  await account(data, 'one', 'Саша', 'password-1')
+  await account(data, 'two', 'Катя', 'password-2')
+  const home = { name: 'Дом', lat: 59.934, lng: 30.325 }
+  const plan = JSON.parse(await readFile('server/example.json', 'utf8'))
+  const living = plan.floors[0].rooms.find((r) => r.id === 'living')
+  living.objects.push({
+    id: 'printer',
+    name: '3D-принтер',
+    type: 'printer3d',
+    x: 2,
+    y: 3,
+    w: 0.46,
+    h: 0.5,
+  })
+  saveLayout(data, { version: 0, plan: { ...plan, home } })
+  const task = { type: 'other', title: 'Печать', assignee: 2 }
+  const id = createMission(data, 1, { ...task, place: home })
+  const inside = { version: 1, level: 3, room: 'living', object: 'printer' }
+  createMission(data, 1, { ...task, title: 'Проверить катушку', inside })
+  const web = await rust(data)
+  try {
+    const page = await login('one', 'password-1', 1280, 800, web.url)
+    await row(page, task.title).click()
+    await click(page, 'Редактировать миссию')
+    await page.getByPlaceholder('Название миссии').fill('Напечатать деталь')
+    await page.locator('.location button').first().click()
+    await page.locator('.pin.home').click()
+    await page.locator('.card-place').waitFor()
+    await click(page, 'План дома')
+    await onFloor(page, 3)
+    await page.locator('.homeControls .chips').getByText('Гостиная').click()
+    const printer = page.locator('.indoorMarkers').getByRole('button', { name: '3D-принтер' })
+    await printer.click()
+    await click(page, 'Выбрать место')
+    // The map picker can also start on an already zoomed-in floor.
+    await page.locator('.location button').first().click()
+    await onFloor(page, 3)
+    await printer.click()
+    await click(page, 'Выбрать место')
+    assert.match(await page.locator('.editorTitle').innerText(), /Гостиная · 3D-принтер/)
+    assert.equal(await page.getByPlaceholder('Название миссии').inputValue(), 'Напечатать деталь')
+    await click(page, 'Сохранить изменения')
+    await page.locator('.insideInfo').filter({ hasText: '3D-принтер' }).waitFor()
+    const saved = JSON.parse(data.prepare('SELECT details FROM missions WHERE id=?').get(id).details)
+    assert.equal(saved.place, null)
+    assert.deepEqual(saved.inside, { ...inside, label: 'Гостиная · 3D-принтер' })
+    assert.equal(saved.title, 'Напечатать деталь')
+    assert.equal(data.prepare('SELECT count(*) AS n FROM missions').get().n, 2)
+    await page.close()
+    console.log('Web edit moves the original mission from the home address to an occupied 3D printer OK')
+  } finally {
+    web.close()
+    data.close()
+  }
+}
 async function checkCluster() {
   const places = fixture()
   places.exec("INSERT INTO users(login,name,password) VALUES ('one','Саша',''), ('two','Катя','')")
@@ -895,6 +952,7 @@ try {
   } finally {
     web.close()
   }
+  await checkPrinterEdit()
   await checkCluster()
   assert.deepEqual(errors, [])
 } finally {

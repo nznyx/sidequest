@@ -19,6 +19,7 @@ interface CityProps {
   onPick: PickPin
   report: Report
   picking: boolean
+  pickIndoor: boolean
   mode: string
   sky: Sky
   onArea: (area: string) => void
@@ -355,7 +356,7 @@ function IndoorMarkers({
         <button
           key={target.object || target.room}
           title={name}
-          aria-label={tasks.length === 1 ? tasks[0].title : name}
+          aria-label={openMission && tasks.length === 1 ? tasks[0].title : name}
           aria-pressed={selected}
           onClick={() => (tasks.length === 1 && openMission ? openMission(tasks[0]) : enterHome(target))}
         >
@@ -380,6 +381,7 @@ export function City({
   onPick,
   report,
   picking,
+  pickIndoor,
   mode,
   sky,
   onArea,
@@ -423,7 +425,20 @@ export function City({
   const elevation = center && plan ? floorPlacement(plan, level).elevation : 0
   const { width, height } = dimensions(plan?.floors.flatMap((f) => f.rooms) || [])
   const radius = Math.hypot(width, height) / 2
-  const view = { home, plan, level, center, elevation, radius, enterHome, cutaway, editing, mode, onLeave }
+  const interactiveFloor = cutaway && !editing && (mode === 'list' || mode === 'home' || pickIndoor)
+  const view = {
+    home,
+    plan,
+    level,
+    center,
+    elevation,
+    radius,
+    enterHome,
+    interactiveFloor,
+    editing,
+    mode,
+    onLeave,
+  }
   const scene = useRef(view)
   scene.current = view
   const handler = useRef(onPick)
@@ -492,7 +507,7 @@ export function City({
       if (!m.getLayer('venues')) return
       const s = scene.current
       if (s.editing) return
-      if (s.cutaway && (s.mode === 'list' || s.mode === 'home')) {
+      if (s.interactiveFloor) {
         const hit = pickInterior(m, e.point, s)
         if (hit)
           return s.enterHome({
@@ -719,7 +734,7 @@ export function City({
         data-floor={cutaway ? level : undefined}
       />
       <Atmosphere sky={sky} world={world} />
-      {map && cutaway && home && plan && (mode === 'list' || mode === 'home') && !editing && (
+      {map && interactiveFloor && home && plan && (
         <>
           <IndoorMarkers
             {...{ map, home, plan, level, selection, enterHome, openMission }}
@@ -767,7 +782,7 @@ export function City({
             />
           ))}
           <div className="tools">
-            {!picking && (
+            {(!picking || pickIndoor) && (
               <button className="recenter" aria-label="Дом" onClick={onHome}>
                 <House />
               </button>

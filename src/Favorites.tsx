@@ -407,7 +407,7 @@ export function PlaceMenu({
               <ChevronRight size={17} />
             </button>
           ))}
-        {!picking && (
+        {(!picking || enterHome) && (
           <div className="placeActions">
             {enterHome ? (
               <button onClick={enterHome}>
@@ -420,10 +420,12 @@ export function PlaceMenu({
                 {p.custom ? 'Изменить место' : 'В важные'}
               </button>
             )}
-            <a target="_blank" rel="noreferrer" href={yandex(p)}>
-              <Navigation size={16} />
-              Маршрут
-            </a>
+            {!picking && (
+              <a target="_blank" rel="noreferrer" href={yandex(p)}>
+                <Navigation size={16} />
+                Маршрут
+              </a>
+            )}
           </div>
         )}
       </div>
