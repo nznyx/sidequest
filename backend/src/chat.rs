@@ -729,6 +729,11 @@ fn turn_with(
         finish(text, Some(*id))?;
         if create {
             for (mission, caption) in cards {
+                // A chat receipt already notifies the sender. Keep partner announcements queued.
+                db.execute(
+                    "UPDATE missions SET announced=? WHERE id=? AND assignee=? AND announced IS NULL",
+                    params![now(), mission, user],
+                )?;
                 db.execute(
                     "INSERT INTO telegram_reply_cards VALUES(?,?,?)",
                     params![update, mission, caption],
@@ -883,6 +888,100 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn chat_batch_notifies_each_recipient_once() -> Result<()> {
+        let (_dir, a, db) = fixture();
+        let create = |who, title| {
+            call(
+                "create_mission",
+                json!({"who":who,"title":title,"type":"gift"}),
+            )
+        };
+        let calls = [
+            create("self", "Первое"),
+            create("partner", "Второе"),
+            create("self", "Третье"),
+        ];
+        turn_with(
+            &a,
+            &db,
+            1,
+            77,
+            &json!({"text":"Три задания"}),
+            10,
+            |_, _, _| Ok(json!({"tool_calls":calls})),
+        )?;
+        let receipt = one(&db, "SELECT * FROM telegram_replies WHERE id=10", [])?;
+        // The notifier can run between commit and delivery of the chat response.
+        let mut partner = vec![];
+        let mut send = |method: &str, b: V, photo: Option<Vec<u8>>| {
+            assert_eq!(method, "sendPhoto");
+            assert_eq!(b["chat_id"], 88);
+            assert!(s(&b["caption"]).contains("Второе"));
+            partner.push(photo.unwrap());
+            Ok(json!({"message_id":50,"photo":[]}))
+        };
+        telegram::notify_with(&a, &mut send)?;
+        let mut replies = vec![];
+        telegram::deliver(&a, &db, 77, &receipt, 0, |method, b, photo| {
+            assert_eq!(method, "sendPhoto");
+            assert_eq!(b["chat_id"], 77);
+            let i = replies.len();
+            assert!(s(&b["caption"]).contains(["Первое", "Второе", "Третье"][i]));
+            let keyboard = &b["reply_markup"]["inline_keyboard"];
+            assert!(s(&keyboard[0][0]["web_app"]["url"]).ends_with(&format!("mission={}", i + 1)));
+            assert_eq!(keyboard[1].is_null(), i == 1);
+            replies.push(photo.unwrap());
+            Ok(json!({"message_id":60+i,"photo":[]}))
+        })?;
+        telegram::notify_with(&a, &mut send)?;
+        assert_eq!(replies.len(), 3);
+        assert_eq!(partner.len(), 1);
+        assert_eq!(partner[0], replies[1]);
+        assert_eq!(rows(&db, "SELECT * FROM telegram_messages", [])?.len(), 3);
+        Ok(())
+    }
+
+    #[test]
+    fn self_announcements_from_web_and_mcp_respect_preferences() -> Result<()> {
+        let (_dir, a, db) = fixture();
+        let web = json!({"type":"gift","assignee":1,"title":"Из приложения"});
+        let id = missions::save(&db, 1, &web, false, true)?;
+        let image = preview::for_web(&a, &db, &json!({"id":id,"version":1}))?;
+        let session = Session {
+            db: &db,
+            app: &a,
+            client: "test",
+            scope: "missions:create",
+            user: 1,
+        };
+        let mcp = json!({"type":"gift","title":"От агента","who":"self","requestId":"create-once"});
+        for _ in 0..2 {
+            session.call("create_mission", &mcp)?;
+        }
+        let mut sent = vec![];
+        for _ in 0..3 {
+            telegram::notify_with(&a, &mut |method, b, photo| {
+                assert_eq!(method, "sendPhoto");
+                assert_eq!(b["chat_id"], 77);
+                let bytes = photo.unwrap();
+                assert!(bytes.len() > 10000);
+                let title = s(&b["caption"]).lines().nth(1).unwrap();
+                if title == "Из приложения" {
+                    assert_eq!(bytes, image);
+                }
+                sent.push(title.to_string());
+                Ok(json!({"message_id":sent.len(),"photo":[]}))
+            })?;
+        }
+        sent.sort();
+        assert_eq!(sent, ["Из приложения", "От агента"]);
+        settings::save_prefs(&db, 1, &json!({"missions":false,"reminders":true}))?;
+        missions::save(&db, 1, &web, false, true)?;
+        telegram::notify_with(&a, &mut |_, _, _| panic!("notifications disabled"))?;
+        Ok(())
+    }
+
+    #[test]
     fn chat_photos_retry_only_undelivered_cards() -> Result<()> {
         let (_dir, a, db) = fixture();
         let calls = [
@@ -920,7 +1019,7 @@ mod tests {
                 assert!(s(&b["media"]["caption"]).contains("Подарок"));
                 assert!(!b.to_string().contains("Личный код"));
                 assert_eq!(keys[1][0]["callback_data"], "finish:1");
-                assert_eq!(bytes, preview::load(&db, 1)?.unwrap());
+                assert_eq!(bytes, preview::load(&a, &db, 1, 1)?.unwrap());
                 return Ok(json!(true));
             }
             assert_eq!(method, "sendPhoto");
@@ -934,7 +1033,7 @@ mod tests {
         telegram::deliver(&a, &db, 77, &receipt, 0, |method, b, photo| {
             retried += 1;
             assert_eq!(method, "sendPhoto");
-            assert_eq!(photo, preview::load(&db, 2)?);
+            assert_eq!(photo, preview::load(&a, &db, 2, 1)?);
             assert!(s(&b["caption"]).contains("Кофе"));
             assert!(b["message_id"].is_null());
             assert!(
@@ -949,7 +1048,7 @@ mod tests {
         assert_eq!(
             one(
                 &db,
-                "SELECT message_id FROM telegram_actions WHERE mission=1",
+                "SELECT message_id FROM telegram_messages WHERE mission=1",
                 []
             )?["message_id"],
             45

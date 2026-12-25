@@ -56,36 +56,59 @@ export function tileSunlight({ east, north, greenwich }: Sun, z: number, x: numb
   return { altitude, day, night }
 }
 
-export const globeURL = (time: number) => 'sunlight://' + Number(time) + '/{z}/{x}/{y}'
+export const globeURL = (time: number) => 'sunlight://' + Math.floor(time / 60000) * 60000 + '/{z}/{x}/{y}'
 
-export async function globeTile({ url }: { url: string }, { signal }: AbortController) {
-  const [time, z, x, y] = url.slice('sunlight://'.length).split('/').map(Number)
-  const { altitude, day, night } = tileSunlight(sunVector(time), z, x, y)
-  async function load(name: string, layer: string) {
-    const src =
-      z <= 2
-        ? `/${name}-${z}-${y}-${x}.jpg`
-        : `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/GoogleMapsCompatible_Level8/${z}/${y}/${x}.jpeg`
-    return tiles.read(src, signal)
+// If a local texture is missing or undecodable, crop the same area from its
+// parent. Apply the light mask at the requested resolution, not the parent's.
+async function texture(name: string, layer: string, z: number, x: number, y: number, signal: AbortSignal) {
+  if (z > 2) {
+    const src = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/GoogleMapsCompatible_Level8/${z}/${y}/${x}.jpeg`
+    return createImageBitmap(await tiles.read(src, signal))
   }
+  for (let level = z; ; level--) {
+    const scale = 2 ** (z - level)
+    // The bundled VIIRS level zero is empty. Use shaded relief for that last resort.
+    const relief = level === 0 && name === 'lights'
+    const src = `/${relief ? 'marble' : name}-${level}-${Math.floor(y / scale)}-${Math.floor(x / scale)}.jpg`
+    try {
+      const blob = await tiles.read(src, signal, 'high')
+      const width = size / scale
+      const bitmap = await createImageBitmap(blob, (x % scale) * width, (y % scale) * width, width, width)
+      if (!relief) return bitmap
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = width
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = '#000020'
+      ctx.fillRect(0, 0, width, width)
+      ctx.globalAlpha = 0.1
+      ctx.drawImage(bitmap, 0, 0)
+      bitmap.close()
+      return createImageBitmap(canvas)
+    } catch (e) {
+      if (!level || signal.aborted) throw e
+    }
+  }
+}
+
+async function shade(sun: Sun, z: number, x: number, y: number, signal: AbortSignal) {
+  const { altitude, day, night } = tileSunlight(sun, z, x, y)
   const [surface, lights] = await Promise.all([
-    day && load('marble', 'BlueMarble_ShadedRelief'),
-    night && load('lights', 'VIIRS_CityLights_2012'),
+    day && texture('marble', 'BlueMarble_ShadedRelief', z, x, y, signal),
+    night && texture('lights', 'VIIRS_CityLights_2012', z, x, y, signal),
   ])
   signal.throwIfAborted()
-  if (!surface && lights) return { data: await createImageBitmap(lights) }
-  if (!surface) throw Error('Нет данных освещения')
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = size
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-  async function pixels(blob: Blob) {
-    const image = await createImageBitmap(blob)
-    ctx.drawImage(image, 0, 0)
+  function pixels(image: ImageBitmap) {
+    ctx.drawImage(image, 0, 0, size, size)
     image.close()
     return ctx.getImageData(0, 0, size, size)
   }
-  const result = await pixels(surface)
-  const cities = lights && (await pixels(lights)).data
+  if (!surface && lights) return pixels(lights)
+  if (!surface) throw Error('Нет данных освещения')
+  const result = pixels(surface)
+  const cities = lights && pixels(lights).data
   for (let i = 0; i < altitude.length; i++) {
     const s = altitude[i]
     const dark = nightFraction(s)
@@ -93,5 +116,26 @@ export async function globeTile({ url }: { url: string }, { signal }: AbortContr
     for (let k = i * 4; k < i * 4 + 3; k++)
       result.data[k] = direct * result.data[k] + (dark && cities ? dark * cities[k] : 0)
   }
-  return { data: await createImageBitmap(result) }
+  return result
+}
+
+export async function globeTile({ url }: { url: string }, { signal }: AbortController) {
+  const [time, z, x, y] = url.slice('sunlight://'.length).split('/').map(Number)
+  const sun = sunVector(time)
+  if (z > 0) return { data: await createImageBitmap(await shade(sun, z, x, y, signal)) }
+
+  // Publish a complete globe in one texture. Rotating never has to request
+  // a hidden quadrant, and a light update swaps all sixteen pieces together.
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size * 4
+  const ctx = canvas.getContext('2d')!
+  await Promise.all(
+    Array.from({ length: 16 }, async (_, i) => {
+      const col = i % 4
+      const row = Math.floor(i / 4)
+      ctx.putImageData(await shade(sun, 2, col, row, signal), col * size, row * size)
+    }),
+  )
+  signal.throwIfAborted()
+  return { data: await createImageBitmap(canvas) }
 }

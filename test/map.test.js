@@ -47,7 +47,7 @@ import {
   insideFloor,
   animateBuildings,
 } from '../src/scenery.ts'
-import { floorParts, floorTargets, planCamera, showTarget } from '../src/interior.ts'
+import { floorParts, floorTargets, showTarget } from '../src/interior.ts'
 import { actionFor, normalizePlan } from '../server/plan.ts'
 import { globeLight, nightFraction, sunVector, tileSunlight } from '../src/globe.ts'
 import { TileCache, tiles, transformRequest, cityTile, tileLevel, warmCity } from '../src/tiles.ts'
@@ -333,15 +333,12 @@ test('Manual local time changes lighting independently of weather, with no cast 
   assert.ok(!style.layers.some((layer) => layer.id === 'shadow'))
 })
 
-test('The notification projects the same solids as the 3D map', () => {
+test('The 3D map has solid furniture and steps within the floor height', () => {
   const { floors, floorHeight } = normalizePlan(example)
   const parts = floorParts(floors[0], floorHeight)
   const sink = parts.find((p) => p.object?.id === 'sink')
-  const [x, y] = sink.ring[0]
   assert.ok(sink.top > sink.base)
   assert.ok(parts.every((p) => p.top > p.base && p.base >= 0 && p.top <= floorHeight))
-  const camera = planCamera()
-  assert.ok(camera.project(x, y, sink.top)[1] < camera.project(x, y, sink.base)[1])
   const treads = parts.filter((p) => p.object?.type === 'stairs')
   assert.ok(treads.length > 1 && treads.every((p, i) => !i || p.top < treads[i - 1].top))
 })

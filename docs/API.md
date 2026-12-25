@@ -86,7 +86,8 @@ curl -fsS "$PUBLIC_URL/oauth/register" -H 'Content-Type: application/json' -d '{
 |---|---|
 | `POST /api/login`, `POST /api/logout` | Для входа передайте `login` и `password` или подписанные данные `telegram` после привязки |
 | `GET /api/state` | Текущий участник, пользователи, настройки, места, план, миссии или `null` без сессии |
-| `POST /api/missions` | `title`, `type`, числовой `assignee`, необязательные `together`, `note`, `warmth`, `items`, `due` в миллисекундах Unix, `lead`, `place` либо `inside`, вложения и превью |
+| `POST /api/preview` | По `id` и `version` миссии возвращает JSON-строку с JPEG 720 × 720 в base64. Нужна сессия. При устаревшей версии возвращает HTTP 409 |
+| `POST /api/missions` | `title`, `type`, числовой `assignee`, необязательные `together`, `note`, `warmth`, `items`, `due` в миллисекундах Unix, `lead`, `place` либо `inside`, вложения. Сервер генерирует снимок автоматически |
 | `POST /api/edit` | `id`, `version` и полная новая форма миссии. Поле `original` в пункте списка ссылается на прежний индекс |
 | `POST /api/change` | `id`, `version`, `action` из `toggle`, `finish`, `cancel`. Для `toggle` нужен `index` |
 | `POST /api/photo`, `POST /api/document` | `id`, `version` и `photo` для снимка либо `add` или `remove` для документа |

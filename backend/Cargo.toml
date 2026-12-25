@@ -7,6 +7,9 @@ edition = "2024"
 anyhow = "1"
 ab_glyph = "0.2"
 image = {version = "0.25", default-features = false, features = ["jpeg","webp"]}
+resvg = {version = "0.51", default-features = false}
+mvt-reader = "2.5"
+flate2 = "1"
 axum = "0.8"
 base64 = "0.22"
 chrono = "0.4"

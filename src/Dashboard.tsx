@@ -40,7 +40,6 @@ import { indoorPoint } from './MapHome.tsx'
 import { MapCard } from './MissionCard.tsx'
 import { Favorites, PlaceMenu, favoritePoint } from './Favorites.tsx'
 import { brand, coordinates, samePlace, glyph, mergeFavorites } from './places.ts'
-import { makeSnapshot } from './Snapshot.tsx'
 import '@fontsource/oswald/cyrillic-600.css'
 import '@fontsource/oswald/latin-600.css'
 import './adventure.css'
@@ -273,7 +272,6 @@ export default function Dashboard({ data, run, busy, report }: Context) {
   const [imported, setImported] = useState<Plan | null>(null)
   const [level, setLevel] = useState(data.layout.plan?.floors[0]?.level)
   const [archived, setArchived] = useState<Record<number, Plan>>({})
-  const [capturing, setCapturing] = useState(false)
   const [mapInstance, setMapInstance] = useState<CityMap | null>(null)
   const map = useRef<MapControls>({})
   const oldCamera = useRef<import('maplibre-gl').EaseToOptions | null>(null)
@@ -365,7 +363,6 @@ export default function Dashboard({ data, run, busy, report }: Context) {
       })
   }
   function back() {
-    if (capturing) return
     const dialog = document.querySelector<HTMLDialogElement>('dialog[open]')
     if (dialog) return dialog.close()
     if (picking) {
@@ -543,31 +540,20 @@ export default function Dashboard({ data, run, busy, report }: Context) {
       }
     })
   }
-  async function submit(body: Draft) {
-    if (busy || capturing) return
-    let preview = null
-    if (data.bot) {
-      setCapturing(true)
-      try {
-        preview = await makeSnapshot(body, sky, currentPlan || plan, data.timeZone)
-      } catch {
-        /* Send the notification even if the map is offline. */
-      } finally {
-        setCapturing(false)
-      }
-    }
+  function submit(body: Draft) {
+    if (busy) return
     if (body.id)
-      return run('edit', { ...body, preview }, (result) => {
+      return run('edit', body, (result) => {
         setDraft(null)
         setDocked(false)
         show(result.missions.find((m) => m.id === body.id)!)
         report('Изменения сохранены')
       })
-    run('missions', { ...body, preview }, () => {
+    run('missions', body, () => {
       setHistory(false)
       setPeek(false)
       board(!body.place)
-      report(data.bot && !preview ? 'Миссия создана. Уведомление без снимка.' : 'Миссия создана')
+      report('Миссия создана')
       if (body.place) go(body.place, 15.8)
     })
   }
@@ -581,8 +567,7 @@ export default function Dashboard({ data, run, busy, report }: Context) {
       back={back}
     >
       <Editor
-        {...{ data, draft, setDraft, back, docked, submit, capturing }}
-        busy={busy || capturing}
+        {...{ data, draft, setDraft, back, docked, submit, busy }}
         pick={() => pick('mission')}
         chooseRoom={() => enterHome(draft.inside)}
         toggleDock={() => setDocked(!docked)}
@@ -609,8 +594,6 @@ export default function Dashboard({ data, run, busy, report }: Context) {
             setDraft(editDraft(data, detail))
             setScreen('create')
           }}
-          sky={sky}
-          plan={currentPlan}
           go={() => {
             if (detail.place) {
               board(false)

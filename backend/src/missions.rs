@@ -111,7 +111,7 @@ pub fn save(db: &Db, user: i64, b: &V, edit: bool, bot: bool) -> Result<i64> {
         let notify = bot && settings::prefs(db, who)?["missions"] == true;
         let announced = if same {
             row["announced"].clone()
-        } else if notify && author != who {
+        } else if notify {
             V::Null
         } else {
             json!(at)

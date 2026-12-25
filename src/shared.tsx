@@ -195,9 +195,6 @@ export async function api<T = State>(path: string, body?: object): Promise<T> {
   return data
 }
 
-// The existing cover sheet has two columns and four rows.
-export const coverIndex = (type: string) =>
-  ['date', 'walk', 'food', 'coffee', 'shopping', 'pharmacy', 'parcel', 'other'].indexOf(type)
 export function HeartMark({ value = 2, size = 24 }) {
   const width = value === 1 ? 35 : 46
   const plus = (x: number, y: number) => <path d={`M${x - 3.5} ${y}h7M${x} ${y - 3.5}v7`} />

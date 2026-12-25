@@ -193,14 +193,21 @@ for (const method of ['none', 'client_secret_basic', 'client_secret_post']) {
 }
 
 test('Creation without Telegram returns an image but retries cannot reveal later edits', async (t) => {
-  const { client, grant, rpc, db } = await setup(t, '')
+  const { client, grant, rpc, db, send } = await setup(t, '')
   const c = await client()
   const { access_token } = await (await c.token(await grant(c))).json()
   const create = async () => (await (await rpc(access_token, call())).json()).result
   const first = await create()
   assert.equal(first.content[1].mimeType, 'image/jpeg')
+  const headers = { 'X-Sidequest': '1' }
+  const preview = (extra) => send('/api/preview', post({ id: 1, version: 1 }, { ...headers, ...extra }))
+  assert.equal((await preview()).status, 401)
+  const login = await send('/api/login', post({ login: 'two', password: 'test-fixture' }, headers))
+  const cookie = login.headers.get('set-cookie').split(';')[0]
+  assert.equal(await (await preview({ cookie })).json(), first.content[1].data)
   db.prepare('UPDATE missions SET version=version+1 WHERE id=1').run()
   db.prepare('UPDATE previews SET jpeg=? WHERE mission=1').run(Buffer.from('later preview'))
+  assert.equal((await preview({ cookie })).status, 409)
   const retry = await create()
   assert.deepEqual(retry.structuredContent, first.structuredContent)
   assert.deepEqual(retry.content, [first.content[0]])

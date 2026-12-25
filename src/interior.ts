@@ -171,17 +171,3 @@ export function floorParts(floor: FloorPlan, floorHeight: number, editing = fals
   }
   return parts
 }
-
-// The static notification framing is independent of the current map bearing.
-export function planCamera() {
-  const angle = (24 * Math.PI) / 180
-  const pitch = (40 * Math.PI) / 180
-  const c = Math.cos(angle),
-    s = Math.sin(angle)
-  const depth = (x: number, y: number) => s * x + c * y
-  const project = (x: number, y: number, z = 0) => [
-    c * x - s * y,
-    depth(x, y) * Math.cos(pitch) - z * Math.sin(pitch),
-  ]
-  return { project, depth }
-}

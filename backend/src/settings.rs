@@ -134,6 +134,9 @@ pub fn target(db: &Db, t: &V) -> Result<V> {
         409,
         "План дома изменился.",
     )?;
+    layout_target(&l, t)
+}
+pub fn layout_target(l: &V, t: &V) -> Result<V> {
     for f in list(&l["plan"]["floors"]) {
         if f["level"] != t["level"] {
             continue;

@@ -170,8 +170,8 @@ export const style = {
     glow: empty(),
     overview: {
       type: 'raster',
-      tileSize: 256,
-      maxzoom: 2,
+      tileSize: 1024,
+      maxzoom: 0,
       tiles: [globeURL(Date.now())],
       attribution:
         '<a href="https://worldview.earthdata.nasa.gov/" target="_blank" rel="noopener">NASA · Blue Marble / VIIRS 2012</a>',

@@ -214,9 +214,6 @@ impl Session<'_> {
                 body["place"] = parse(&v["place"])?
             }
             let id = missions::save(db, user, &body, edit, bot)?;
-            if !edit || bot {
-                preview::save(db, self.app, id)?;
-            }
             if !key.is_empty() {
                 db.execute(
                     "INSERT INTO mcp_requests VALUES(?,?,?,?,?)",
@@ -469,7 +466,8 @@ pub fn rpc(session: &Session, h: &HeaderMap, b: &V) -> Result<Response> {
                     let mut content = vec![json!({"type":"text","text":text})];
                     // A replay with a create-only token must never return a later web edit.
                     if name == "create_mission"
-                        && let Some(jpeg) = preview::created(session.db, n(&data["id"]))?
+                        && let Some(jpeg) =
+                            preview::load(session.app, session.db, n(&data["id"]), 1)?
                     {
                         content.push(json!({"type":"image","mimeType":"image/jpeg","data":STANDARD.encode(jpeg)}));
                     }

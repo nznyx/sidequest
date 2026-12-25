@@ -1,4 +1,4 @@
-import type { SetValue, Action, Place, State, Attachment, Mission, Draft, Plan, Sky } from './types.ts'
+import type { SetValue, Action, Place, State, Attachment, Mission, Draft } from './types.ts'
 import React, { useRef, useState } from 'react'
 import {
   Heart,
@@ -7,7 +7,6 @@ import {
   House,
   PanelRightOpen,
   PanelRightClose,
-  LoaderCircle,
   UsersRound,
   Check,
   ChevronRight,
@@ -189,8 +188,6 @@ export function Details({
   changePhoto,
   changeDocument,
   another,
-  sky,
-  plan,
 }: {
   data: State
   m: Mission
@@ -203,8 +200,6 @@ export function Details({
   changePhoto: (photo: string | null) => void
   changeDocument: (patch: { add: Attachment } | { remove: number }) => void
   another: Action
-  sky: Sky
-  plan?: Plan | null
 }) {
   const [confirm, setConfirm] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -328,7 +323,7 @@ export function Details({
               <Paperclip size={18} />
             </button>
           )}
-          <Preview mission={m} sky={sky} plan={plan} timeZone={data.timeZone} bot={data.bot} />
+          <Preview mission={m} bot={data.bot} />
           {author && !m.finished && (
             <button
               className="danger"
@@ -458,7 +453,6 @@ export function Editor({
   chooseRoom,
   docked,
   toggleDock,
-  capturing,
 }: {
   data: State
   draft: Draft
@@ -470,7 +464,6 @@ export function Editor({
   chooseRoom: Action
   docked: boolean
   toggleDock: Action
-  capturing: boolean
 }) {
   const [processing, setProcessing] = useState(false)
   const item = d.unsaved || ''
@@ -839,11 +832,6 @@ export function Editor({
         >
           {stale ? (
             'Миссия изменилась. Откройте её заново'
-          ) : capturing ? (
-            <>
-              <LoaderCircle className="spin" size={18} />
-              Снимок для Telegram…
-            </>
           ) : d.id ? (
             'Сохранить изменения'
           ) : (

@@ -96,8 +96,15 @@ const centerHome = (page) => page.locator('.tools button[aria-label="Дом"]').
 const onFloor = (page, level) => page.locator(`.city[data-floor="${level}"][aria-busy="false"]`).waitFor()
 const refresh = (page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 async function checkPreview(page, id) {
+  const { version } = db.prepare('SELECT version FROM missions WHERE id=?').get(id)
+  const response = await page.request.post(url + '/api/preview', {
+    headers: { 'X-Sidequest': '1' },
+    data: { id, version },
+  })
+  assert.equal(response.status(), 200)
   const jpeg = db.prepare('SELECT jpeg FROM previews WHERE mission=?').get(id)?.jpeg
   assert.ok(jpeg && jpeg.length > 10000, 'Missing preview for mission ' + id)
+  assert.equal(await response.json(), Buffer.from(jpeg).toString('base64'))
   const decoded = await page.evaluate(async (data) => {
     const img = new Image()
     img.src = 'data:image/jpeg;base64,' + data
@@ -173,6 +180,34 @@ async function checkPrinterEdit() {
     data.close()
   }
 }
+async function checkGlobe(page) {
+  // Break both the detailed tiles and their immediate parents on one meridian.
+  let blocked = 0
+  await page.route(/\/(lights|marble)-[12]-\d-0\.jpg$/, (route) => {
+    blocked++
+    return route.abort()
+  })
+  await page.route('https://gibs.earthdata.nasa.gov/**', (route) => route.abort())
+  await page.evaluate(() => {
+    const bitmap = window.createImageBitmap.bind(window)
+    window.createImageBitmap = (source, ...args) => {
+      if (source instanceof HTMLCanvasElement && source.width === 1024 && source.height === 1024) {
+        const ctx = source.getContext('2d')
+        window.globePixels = Array.from({ length: 16 }, (_, i) =>
+          Array.from(ctx.getImageData(128 + (i % 4) * 256, 128 + Math.floor(i / 4) * 256, 1, 1).data),
+        )
+      }
+      return bitmap(source, ...args)
+    }
+  })
+  await page.getByRole('button', { name: 'Вся планета' }).click()
+  await page.waitForFunction(() => window.globePixels)
+  assert.ok(blocked > 0)
+  const pixels = await page.evaluate(() => window.globePixels)
+  assert.ok(pixels.every(([r, g, b, a]) => a === 255 && r + g + b > 0))
+  console.log('Globe has a complete day/night texture despite missing tiles OK')
+}
+
 async function checkCluster() {
   const places = fixture()
   places.exec("INSERT INTO users(login,name,password) VALUES ('one','Саша',''), ('two','Катя','')")
@@ -216,6 +251,7 @@ async function checkCluster() {
     assert.equal(await page.locator('.pin.home .pinCount').innerText(), '2')
     assert.equal(await page.locator('.pin.work,.pin.shopping,.pin.parcel').count(), 3)
     assert.equal(await page.locator('.pin.nearby').count(), 0)
+    await checkGlobe(page)
     await page.close()
     console.log('Mixed cluster counts active missions and splits into home, office, shop and pickup OK')
   } finally {

@@ -243,7 +243,7 @@ pub fn receive(a: &App, b: &V) -> Result<Response> {
                 .and_then(|x| x.parse::<i64>().ok())
                 .unwrap_or_default();
             let heading = r["caption"].as_str().unwrap_or(s(&r["text"]));
-            let success=r["chat"]["id"]==chat&&r["from"]["is_bot"]==true&&r["forward_origin"].is_null()&&r["via_bot"].is_null()&&n(&r["message_id"])>0&&(heading.starts_with("Новая миссия · ")||heading.starts_with("Планы вдвоём · "))&&db.execute("INSERT INTO telegram_messages SELECT m.id,u.telegram,?,?,m.version FROM missions m JOIN users u ON u.id=m.assignee WHERE m.id=? AND u.telegram=? AND m.finished IS NULL AND m.author<>m.assignee AND m.announced IS NOT NULL ON CONFLICT(mission) DO UPDATE SET pending=excluded.pending WHERE chat=excluded.chat AND message_id=excluded.message_id",params![r["message_id"],r["photo"].is_array(),id,chat])?>0;
+            let success=r["chat"]["id"]==chat&&r["from"]["is_bot"]==true&&r["forward_origin"].is_null()&&r["via_bot"].is_null()&&n(&r["message_id"])>0&&(heading.starts_with("Новая миссия · ")||heading.starts_with("Планы вдвоём · "))&&db.execute("INSERT INTO telegram_messages SELECT m.id,u.telegram,?,?,m.version FROM missions m JOIN users u ON u.id=m.assignee WHERE m.id=? AND u.telegram=? AND m.finished IS NULL AND m.announced IS NOT NULL ON CONFLICT(mission) DO UPDATE SET pending=excluded.pending WHERE chat=excluded.chat AND message_id=excluded.message_id",params![r["message_id"],r["photo"].is_array(),id,chat])?>0;
             if !success {
                 send(
                     a,
@@ -345,7 +345,7 @@ pub(crate) fn deliver(
             )?
             .is_null();
         let photo = if created {
-            preview::created(db, n(&part["mission"]))?
+            preview::load(a, db, n(&part["mission"]), 1)?
         } else {
             None
         };
@@ -357,7 +357,17 @@ pub(crate) fn deliver(
         progress = 0;
         tx(db, || {
             if let Some(id) = id {
-                action(db, chat, id, n(&message["message_id"]))?
+                let mid = n(&message["message_id"]);
+                let own = created
+                    && db.execute(
+                        "INSERT OR IGNORE INTO telegram_messages
+                     SELECT id,?1,?2,?3,0 FROM missions
+                     WHERE id=?4 AND author=?5 AND assignee=?5 AND finished IS NULL",
+                        params![chat, mid, message["photo"].is_array(), id, user],
+                    )? == 1;
+                if !own && finish {
+                    action(db, chat, id, mid)?
+                }
             }
             if i + 1 == count {
                 db.execute("DELETE FROM telegram_replies WHERE id=?", [update])?;
@@ -404,7 +414,16 @@ fn send_card(
             body["message_id"] = json!(progress);
         }
         match send(method, body, photo.clone()) {
-            Ok(_) if progress > 0 => return Ok(json!({"message_id":progress})),
+            Ok(mut sent) if progress > 0 => {
+                if !sent.is_object() {
+                    sent = json!({});
+                }
+                sent["message_id"] = json!(progress);
+                if photo.is_some() {
+                    sent["photo"] = json!([]);
+                }
+                return Ok(sent);
+            }
             Ok(sent) => return Ok(sent),
             Err(e) => match e.downcast_ref::<Fault>().map(|f| f.0) {
                 Some(404) if progress > 0 => progress = 0,
@@ -475,6 +494,12 @@ fn card(a: &App, d: &V, author: &str, remind: bool, done: bool) -> (String, V) {
     (text, entities)
 }
 pub fn notify(a: &App) -> Result<()> {
+    notify_with(a, &mut |method, body, photo| {
+        request(a, method, body, photo)
+    })
+}
+
+pub(crate) fn notify_with(a: &App, send: &mut Sender) -> Result<()> {
     let db = a.db()?;
     let at = now();
     db.execute("DELETE FROM telegram_dialogs WHERE expires<=?", [at])?;
@@ -497,6 +522,8 @@ pub fn notify(a: &App) -> Result<()> {
         if !remind && (row["own"] == 1 || prefs["missions"] == false) {
             continue;
         }
+        // Render before the final version and chat check, outside a write transaction.
+        let photo = preview::load(a, &db, id, n(&row["version"]))?;
         let target = one(
             &db,
             "SELECT t.message_id FROM missions m JOIN users u ON u.id=? LEFT JOIN telegram_messages t ON t.mission=m.id AND t.chat=u.telegram WHERE m.id=? AND m.finished IS NULL AND u.telegram=? AND m.version=? AND (m.announced IS NULL OR ?)",
@@ -516,7 +543,7 @@ pub fn notify(a: &App) -> Result<()> {
                 s(&d["title"]),
                 (n(&d["due"]) - at + 59999) / 60000
             ));
-            match request(a, "sendMessage", p, None) {
+            match send("sendMessage", p, None) {
                 Ok(v) => reply = Some(v),
                 Err(e) if e.downcast_ref::<Fault>().is_some_and(|f| f.0 == 404) => {
                     db.execute(
@@ -531,13 +558,7 @@ pub fn notify(a: &App) -> Result<()> {
             v
         } else {
             let text = json!(card(a, &d, s(&row["name"]), remind, false).0);
-            let Ok(sent) = send_card(
-                &mut |method, body, photo| request(a, method, body, photo),
-                payload,
-                &text,
-                preview::load(&db, id)?,
-                0,
-            ) else {
+            let Ok(sent) = send_card(send, payload, &text, photo, 0) else {
                 continue;
             };
             sent
@@ -558,7 +579,7 @@ pub fn notify(a: &App) -> Result<()> {
     }
     for row in rows(
         &db,
-        "SELECT t.*,m.status,m.details,m.assignee,a.name FROM telegram_messages t JOIN missions m ON m.id=t.mission JOIN users u ON u.id=m.assignee AND u.telegram=t.chat JOIN users a ON a.id=m.author WHERE t.pending>0 OR m.status='done'",
+        "SELECT t.*,m.status,m.details,m.assignee,m.version,a.name FROM telegram_messages t JOIN missions m ON m.id=t.mission JOIN users u ON u.id=m.assignee AND u.telegram=t.chat JOIN users a ON a.id=m.author WHERE t.pending>0 OR m.status='done'",
         [],
     )? {
         let done = row["status"] == "done";
@@ -568,7 +589,18 @@ pub fn notify(a: &App) -> Result<()> {
         if done || settings::prefs(&db, n(&row["assignee"]))?["missions"] == true {
             let (t, entities) = card(a, &parse(&row["details"])?, s(&row["name"]), false, done);
             let mut b = json!({"chat_id":row["chat"],"message_id":row["message_id"],"reply_markup":keyboard(a,Some(id),!done)});
-            let preview = preview::load(&db, id)?;
+            let preview = preview::load(a, &db, id, n(&row["version"]))?;
+            if one(
+                &db,
+                "SELECT 1 FROM telegram_messages t JOIN missions m ON m.id=t.mission
+                 JOIN users u ON u.id=m.assignee AND u.telegram=t.chat
+                 WHERE t.mission=? AND t.chat=? AND t.message_id=? AND m.version=?",
+                params![id, row["chat"], row["message_id"], row["version"]],
+            )?
+            .is_null()
+            {
+                continue;
+            }
             let method = if preview.is_some() {
                 b["media"] = json!({"type":"photo","media":"attach://photo","caption":t,"caption_entities":entities});
                 "editMessageMedia"
@@ -582,7 +614,7 @@ pub fn notify(a: &App) -> Result<()> {
                 "editMessageText"
             };
             let has_photo = photo || preview.is_some();
-            match request(a, method, b, preview) {
+            match send(method, b, preview) {
                 Err(e) if e.downcast_ref::<Fault>().is_some_and(|f| f.0 == 404) => forget = true,
                 Err(_) => continue,
                 Ok(_) => {
@@ -601,7 +633,7 @@ pub fn notify(a: &App) -> Result<()> {
         [],
     )? {
         let b = json!({"chat_id":r["chat"],"message_id":r["message_id"],"reply_markup":keyboard(a,r["mission"].as_i64(),false)});
-        if let Err(e) = request(a, "editMessageReplyMarkup", b, None)
+        if let Err(e) = send("editMessageReplyMarkup", b, None)
             && !e
                 .downcast_ref::<Fault>()
                 .is_some_and(|f| matches!(f.0, 400 | 404))

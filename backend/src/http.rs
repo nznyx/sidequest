@@ -167,6 +167,10 @@ fn api(app: &App, db: &Db, method: &str, path: &str, h: &HeaderMap, b: &V) -> Re
     } else if (method, path) != ("GET", "/api/state") {
         check(u > 0, 401, "Войдите снова.")?;
         match (method, path) {
+            ("POST", "/api/preview") => {
+                let jpeg = preview::for_web(app, db, b)?;
+                return Ok(Json(STANDARD.encode(jpeg)).into_response());
+            }
             ("POST", "/api/missions" | "/api/edit") => {
                 missions::save(db, u, b, path == "/api/edit", bot)?;
             }
