@@ -598,7 +598,9 @@ test('Completion edits an old announcement with the latest title and retries aft
     const form = call.arguments[1].body
     assert.equal(form.get('chat_id'), '88')
     assert.equal(form.get('message_id'), '120')
-    assert.equal(form.get('reply_markup'), fake.mock.calls[0].arguments[1].body.get('reply_markup'))
+    assert.deepEqual(JSON.parse(form.get('reply_markup')).inline_keyboard, [
+      JSON.parse(fake.mock.calls[0].arguments[1].body.get('reply_markup')).inline_keyboard[0],
+    ])
     assert.equal(form.has('caption_entities'), false)
     assert.match(form.get('text'), /^✓ Выполнено\nРаф с корицей\n/)
     assert.deepEqual(JSON.parse(form.get('entities')), [

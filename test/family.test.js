@@ -309,12 +309,18 @@ test('Edits and completion target the original map message, never a later remind
   changeMission(db, 2, { id, version: 3, action: 'finish' })
   await notify(db, send, now + 1800006)
   await notify(db, send, now + 1800007)
-  assert.equal(fake.mock.calls.length, 5)
-  const [edit, { body: target }] = fake.mock.calls.at(-1).arguments
+  assert.equal(fake.mock.calls.length, 6)
+  const [edit, { body: target }] = fake.mock.calls[4].arguments
   assert.match(edit, /\/editMessageCaption$/)
   assert.equal(target.get('chat_id'), '33')
   assert.equal(target.get('message_id'), '61')
-  assert.equal(target.get('reply_markup'), form.get('reply_markup'))
+  assert.deepEqual(JSON.parse(target.get('reply_markup')).inline_keyboard, [
+    JSON.parse(form.get('reply_markup')).inline_keyboard[0],
+  ])
+  const [cleanup, { body: keyboard }] = fake.mock.calls[5].arguments
+  assert.match(cleanup, /\/editMessageReplyMarkup$/)
+  assert.equal(keyboard.get('message_id'), '62')
+  assert.equal(keyboard.get('reply_markup'), target.get('reply_markup'))
   assert.equal(target.has('photo'), false)
   assert.equal(target.has('entities'), false)
   assert.equal(target.get('caption'), caption.get('caption').replace('Новая миссия · Макс', '✓ Выполнено'))

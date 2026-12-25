@@ -55,6 +55,15 @@ export function openDB(file = process.env.DB_FILE || 'data/sidequest.sqlite') {
       mission INTEGER PRIMARY KEY REFERENCES missions ON DELETE CASCADE,
       chat INTEGER NOT NULL, message_id INTEGER NOT NULL, photo INTEGER NOT NULL, pending INTEGER NOT NULL
     );
+    -- Receipts and reminders have their own keyboards, separate from the announcement.
+    CREATE TABLE IF NOT EXISTS telegram_actions (
+      chat INTEGER NOT NULL, message_id INTEGER NOT NULL, mission INTEGER NOT NULL REFERENCES missions ON DELETE CASCADE,
+      PRIMARY KEY(chat, message_id)
+    );
+    CREATE TRIGGER IF NOT EXISTS forget_actions AFTER UPDATE OF telegram ON users
+      WHEN OLD.telegram IS NOT NEW.telegram BEGIN
+        DELETE FROM telegram_actions WHERE chat=OLD.telegram;
+      END;
     -- Keep the message ID until the bot has marked the announcement complete.
     CREATE TRIGGER IF NOT EXISTS forget_cancelled_or_reassigned AFTER UPDATE OF finished,assignee ON missions
       WHEN NEW.status='cancelled' OR OLD.assignee<>NEW.assignee BEGIN

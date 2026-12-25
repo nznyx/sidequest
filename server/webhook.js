@@ -47,7 +47,7 @@ export async function configureWebhook(command, token, publicUrl) {
   await call('setWebhook', {
     url,
     secret_token: webhookSecret(token, publicUrl),
-    allowed_updates: ['message'],
+    allowed_updates: ['message', 'callback_query'],
   })
   return 'Вебхук установлен на ' + url + '. Отправьте боту /start.'
 }

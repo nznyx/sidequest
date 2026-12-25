@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { observe } from './monitoring.js'
 import { chatReply } from './chat.js'
 import { deadlineText } from './notification.js'
-import { check } from './missions.js'
+import { changeMission, check, transaction } from './missions.js'
 import { notifications } from './settings.js'
 
 export const webhookPath = '/api/telegram/webhook'
@@ -63,9 +63,88 @@ function linkAnnouncement(db, chat, reply, publicUrl) {
   )
 }
 
+function rememberAction(db, chat, mission, sent) {
+  if (sent?.message_id > 0)
+    db.prepare(
+      'INSERT OR REPLACE INTO telegram_actions(chat,message_id,mission) SELECT telegram,?,? FROM users WHERE telegram=?',
+    ).run(sent.message_id, mission, chat)
+}
+
+// Reply directly in the webhook response, without waiting behind a model request.
+function finishCallback(db, query, updateId) {
+  const answer = (text, show_alert = false) => ({
+    method: 'answerCallbackQuery',
+    callback_query_id: query.id,
+    text,
+    show_alert,
+  })
+  const unavailable = () => answer('Кнопка больше недоступна. Откройте миссию в приложении.', true)
+  const { message, from, data } = query
+  const chat = message?.chat?.id
+  const id = Number(typeof data === 'string' && data.match(/^finish:(\d+)$/)?.[1])
+  if (
+    !Number.isSafeInteger(id) ||
+    id <= 0 ||
+    !Number.isSafeInteger(chat) ||
+    chat <= 0 ||
+    message.chat.type !== 'private' ||
+    from?.id !== chat ||
+    from.is_bot ||
+    message.forward_origin ||
+    message.via_bot ||
+    !Number.isSafeInteger(message.message_id) ||
+    message.message_id <= 0
+  )
+    return unavailable()
+  return transaction(db, () => {
+    // Never trust a client-supplied mission ID on its own. A checklist may have
+    // changed since delivery, so apply the normal finish rules to the current row.
+    const row = db
+      .prepare(
+        `
+      SELECT u.id AS user, m.version, m.status FROM users u JOIN missions m ON m.id=?
+      WHERE u.telegram=? AND (u.id=m.assignee OR (u.id=m.author AND json_extract(m.details,'$.together')))
+      AND EXISTS (
+        SELECT 1 FROM telegram_messages WHERE mission=m.id AND chat=u.telegram AND message_id=?
+        UNION ALL SELECT 1 FROM telegram_actions WHERE mission=m.id AND chat=u.telegram AND message_id=?
+      )`,
+      )
+      .get(id, chat, message.message_id, message.message_id)
+    if (!row) return unavailable()
+    if (row.status === 'done') return answer('Миссия уже выполнена.')
+    if (row.status === 'cancelled') return unavailable()
+    // A redelivery of a blocked tap must not finish the mission after the list changes.
+    const now = Date.now()
+    const saved = db.prepare('INSERT OR IGNORE INTO telegram_updates VALUES (?,?)').run(updateId, now)
+    if (!saved.changes) return answer('Нажатие уже обработано.')
+    db.prepare('DELETE FROM telegram_updates WHERE received < ?').run(now - 48 * 3600000)
+    try {
+      changeMission(db, row.user, { id, version: row.version, action: 'finish' })
+      return answer('✓ Миссия выполнена')
+    } catch (error) {
+      if (error.status === 400) return answer(error.message + ' Откройте миссию в приложении.', true)
+      throw error
+    }
+  })
+}
+
 export function telegramUpdates(db, send, publicUrl, parseChat) {
   const pending = new Map()
   const chats = new Map()
+  async function receipt(chat, reply, original) {
+    const finish =
+      !!reply.mission &&
+      !!db
+        .prepare(
+          `
+      SELECT 1 FROM missions m JOIN users u ON u.telegram=?
+      WHERE m.id=? AND m.finished IS NULL AND
+      (u.id=m.assignee OR (u.id=m.author AND json_extract(m.details,'$.together')))`,
+        )
+        .get(chat, reply.mission)
+    const sent = await send(chat, reply.text, reply.mission, null, { ...original, finish })
+    if (finish) rememberAction(db, chat, reply.mission, sent)
+  }
   async function respond(id, chat, message, text) {
     const done = db.prepare('SELECT 1 FROM telegram_updates WHERE id=?').get(id)
     if (done) {
@@ -77,7 +156,7 @@ export function telegramUpdates(db, send, publicUrl, parseChat) {
         )
         .get(id, chat)
       if (!reply) return
-      await send(chat, reply.text, reply.mission)
+      await receipt(chat, reply)
     } else if (text === '/sync') {
       if (!linkAnnouncement(db, chat, message.reply_to_message, publicUrl))
         await send(chat, 'Отправьте /sync в ответ на исходную карточку активной миссии, назначенной вам.')
@@ -103,20 +182,24 @@ export function telegramUpdates(db, send, publicUrl, parseChat) {
       const original = await progress
       if (original?.message_id) {
         try {
-          await send(chat, reply.text, reply.mission, null, original)
+          await receipt(chat, reply, original)
         } catch (error) {
           if (error.status !== 400) throw error
-          await send(chat, reply.text, reply.mission)
+          await receipt(chat, reply)
         }
-      } else await send(chat, reply.text, reply.mission)
+      } else await receipt(chat, reply)
     }
     const now = Date.now()
     db.prepare('INSERT OR IGNORE INTO telegram_updates VALUES (?,?)').run(id, now)
     db.prepare('DELETE FROM telegram_replies WHERE id=?').run(id)
     db.prepare('DELETE FROM telegram_updates WHERE received < ?').run(now - 48 * 3600000)
   }
-  return async ({ update_id: id, message }) => {
+  return async ({ update_id: id, message, callback_query }) => {
     check(Number.isSafeInteger(id) && id >= 0, 'Нет номера обновления.')
+    if (callback_query) {
+      check(typeof callback_query.id === 'string' && callback_query.id, 'Нет номера нажатия.')
+      return finishCallback(db, callback_query, id)
+    }
     if (
       message?.chat?.type !== 'private' ||
       message.from?.is_bot ||
@@ -173,6 +256,8 @@ export function messenger(token, publicUrl) {
     const reply_markup = {
       inline_keyboard: [[{ text: id ? 'Открыть миссию' : 'Открыть миссии', web_app: { url: url.href } }]],
     }
+    if (id && options.finish !== false)
+      reply_markup.inline_keyboard.push([{ text: 'Выполнить миссию', callback_data: 'finish:' + id }])
     const form = new FormData()
     form.set('chat_id', String(chat_id))
     if (!options.progress) form.set('reply_markup', JSON.stringify(reply_markup))
@@ -183,7 +268,9 @@ export function messenger(token, publicUrl) {
       )
     let method
     if (original) form.set('message_id', String(original.message_id))
-    if (preview) {
+    if (options.keyboardOnly) {
+      method = 'editMessageReplyMarkup'
+    } else if (preview) {
       form.set('photo', new Blob([preview], { type: 'image/jpeg' }), 'mission.jpg')
       if (original) {
         method = 'editMessageMedia'
@@ -282,7 +369,7 @@ async function updateAnnouncements(db, send, timeZone) {
       const done = row.status === 'done'
       if (done || notifications(db, row.assignee).missions) {
         const details = JSON.parse(row.details)
-        const original = { message_id: row.message_id, photo: row.photo }
+        const original = { message_id: row.message_id, photo: row.photo, finish: !done }
         if (done) {
           original.entities = [
             { type: 'strikethrough', offset: completedHeading.length + 1, length: details.title.length },
@@ -362,7 +449,7 @@ export async function notify(db, send, now = Date.now(), timeZone = 'Europe/Mosc
       let replyTo = remind && target.message_id
       if (replyTo) {
         try {
-          await send(row.telegram, reminderText(details, now), row.id, null, { replyTo })
+          sent = await send(row.telegram, reminderText(details, now), row.id, null, { replyTo })
         } catch (error) {
           if (!error.replyMissing) throw error
           forgetAnnouncement(db, row.id, row.telegram, replyTo)
@@ -375,7 +462,8 @@ export async function notify(db, send, now = Date.now(), timeZone = 'Europe/Mosc
         const jpeg = db.prepare('SELECT jpeg FROM previews WHERE mission=?').get(row.id)?.jpeg
         sent = jpeg ? await send(row.telegram, text, row.id, jpeg) : await send(row.telegram, text, row.id)
       }
-      if (!remind && sent?.message_id > 0) {
+      if (remind) rememberAction(db, row.telegram, row.id, sent)
+      else if (sent?.message_id > 0) {
         // A mission can be edited or completed while the initial send is in flight.
         db.prepare(
           `INSERT OR REPLACE INTO telegram_messages(mission,chat,message_id,photo,pending)
@@ -397,4 +485,20 @@ export async function notify(db, send, now = Date.now(), timeZone = 'Europe/Mosc
     }
   }
   await updateAnnouncements(db, send, timeZone)
+  const stale = db
+    .prepare(
+      `
+    SELECT t.* FROM telegram_actions t JOIN missions m ON m.id=t.mission
+    JOIN users u ON u.telegram=t.chat
+    WHERE m.finished IS NOT NULL OR (u.id<>m.assignee AND NOT coalesce(json_extract(m.details,'$.together'),0))`,
+    )
+    .all()
+  for (const { chat, message_id, mission } of stale) {
+    try {
+      await send(chat, null, mission, null, { message_id, keyboardOnly: true, finish: false })
+    } catch (error) {
+      if (error.status !== 400 && error.status !== 403) continue
+    }
+    db.prepare('DELETE FROM telegram_actions WHERE chat=? AND message_id=?').run(chat, message_id)
+  }
 }

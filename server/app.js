@@ -94,8 +94,8 @@ export function app(
       if (path === webhookPath) {
         check(receive && req.method === 'POST', 'Нет страницы.', 404)
         checkWebhook(req.headers['x-telegram-bot-api-secret-token'], webhookKey)
-        await receive(await readJson(req, 1024 * 1024))
-        return json({ ok: true })
+        const answer = await receive(await readJson(req, 1024 * 1024))
+        return json(answer ?? { ok: true })
       }
       if (!path.startsWith('/api/')) {
         const file = path === '/' ? '/index.html' : path

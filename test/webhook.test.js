@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { app } from '../server/app.js'
 import { openDB } from '../server/db.js'
-import { messenger, telegramUpdates, webhookSecret } from '../server/telegram.js'
+import { createMission, changeMission } from '../server/missions.js'
+import { messenger, notify, telegramUpdates, webhookSecret } from '../server/telegram.js'
 import { configureWebhook } from '../server/webhook.js'
 
 const token = 'test:local'
@@ -45,7 +46,7 @@ test('Registration and authenticated private /start use one Mini App address wit
   assert.ok(url.endsWith('/setWebhook'))
   const { url: callback, allowed_updates, secret_token: key } = JSON.parse(options.body)
   assert.equal(callback, publicUrl + path)
-  assert.deepEqual(allowed_updates, ['message'])
+  assert.deepEqual(allowed_updates, ['message', 'callback_query'])
   assert.match(key, /^[a-f0-9]{64}$/)
   assert.ok(!log.includes(token) && !log.includes(key))
   assert.equal((await post(null)).status, 403)
@@ -142,4 +143,102 @@ test('Webhook management checks the configured address and keeps Telegram creden
   await assert.rejects(configureWebhook('set', token, publicUrl), {
     message: 'Не удалось подключиться к Telegram.',
   })
+})
+
+test('A Telegram tap finishes only the delivered mission and checks the current shopping list', async (t) => {
+  const db = openDB(':memory:')
+  db.exec("INSERT INTO users(login,name,password,telegram) VALUES ('a','Макс','',72), ('b','Катя','',74)")
+  const send = messenger(token, publicUrl)
+  const post = await listen(t, { token, publicUrl, send }, db)
+  const key = webhookSecret(token, publicUrl)
+  const telegram = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ ok: true, result: { message_id: 101 } }),
+  )
+  const task = { title: 'Покупки', assignee: 2, type: 'shopping' }
+  const id = createMission(db, 1, { ...task, items: [{ name: 'Хлеб' }, { name: 'Чай', optional: true }] })
+  await notify(db, send)
+  const keyboard = JSON.parse(telegram.mock.calls[0].arguments[1].body.get('reply_markup')).inline_keyboard
+  assert.deepEqual(keyboard[1], [{ text: 'Выполнить миссию', callback_data: 'finish:' + id }])
+  const message = { chat: { id: 74, type: 'private' }, message_id: 101 }
+  const tap = (update_id, extra = {}) => ({
+    update_id,
+    callback_query: {
+      id: String(update_id),
+      from: { id: 74 },
+      message,
+      data: keyboard[1][0].callback_data,
+      ...extra,
+    },
+  })
+  const press = async (...args) => (await post(key, tap(...args))).json()
+  const other = createMission(db, 1, task)
+  assert.equal((await post('invalid', tap(1))).status, 403)
+  for (const extra of [
+    { from: { id: 72 } },
+    { message: { ...message, chat: { id: 74, type: 'group' } } },
+    { message: { ...message, message_id: 102 } },
+    { data: 'finish:' + other },
+  ])
+    assert.match((await press(2, extra)).text, /недоступна/)
+  assert.deepEqual(await press(3), {
+    method: 'answerCallbackQuery',
+    callback_query_id: '3',
+    show_alert: true,
+    text: 'Отметьте обязательные пункты. Откройте миссию в приложении.',
+  })
+  changeMission(db, 2, { id, action: 'toggle', index: 0, version: 1 })
+  await press(3)
+  assert.equal(db.prepare('SELECT count(*) n FROM missions WHERE finished IS NULL').get().n, 2)
+  assert.deepEqual(await press(4), {
+    method: 'answerCallbackQuery',
+    callback_query_id: '4',
+    show_alert: false,
+    text: '✓ Миссия выполнена',
+  })
+  assert.match((await press(4)).text, /уже выполнена/)
+  assert.equal(db.prepare("SELECT version FROM missions WHERE status='done'").get().version, 3)
+})
+
+test('Only eligible chat receipts and reminders can finish a mission', async (t) => {
+  const db = openDB(':memory:')
+  db.exec("INSERT INTO users(login,name,password,telegram) VALUES ('a','Макс','',72), ('b','Катя','',74)")
+  t.after(() => db.close())
+  let number = 0
+  const telegram = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ ok: true, result: { message_id: ++number } }),
+  )
+  const send = messenger(token, publicUrl)
+  const receive = telegramUpdates(db, send, publicUrl, async () => ({
+    missions: [{ title: 'Покупки', type: 'shopping', who }],
+  }))
+  const keyboard = () =>
+    JSON.parse(telegram.mock.calls.at(-1).arguments[1].body.get('reply_markup')).inline_keyboard
+  let who
+  const press = (data) =>
+    receive({
+      update_id: 100 + number,
+      callback_query: {
+        id: String(number),
+        from: { id: 72 },
+        message: { chat: update.message.chat, message_id: number },
+        data,
+      },
+    })
+  for (who of ['self', 'together', 'partner']) {
+    await receive({ update_id: number + 1, message: { ...update.message, text: 'Купить хлеб' } })
+    if (who === 'partner') assert.equal(keyboard().length, 1)
+    else assert.equal((await press(keyboard()[1][0].callback_data)).text, '✓ Миссия выполнена')
+  }
+  const now = Date.now()
+  await notify(db, send, now)
+  const id = createMission(
+    db,
+    1,
+    { title: 'Купить воду', type: 'shopping', assignee: 1, due: now + 3600000, lead: 30 },
+    now,
+  )
+  await notify(db, send, now + 1800000)
+  assert.equal(keyboard()[1][0].callback_data, 'finish:' + id)
+  assert.equal((await press(keyboard()[1][0].callback_data)).text, '✓ Миссия выполнена')
+  assert.equal(db.prepare("SELECT count(*) n FROM missions WHERE status='done'").get().n, 3)
 })
